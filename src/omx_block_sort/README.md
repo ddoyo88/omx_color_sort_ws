@@ -4,8 +4,9 @@ OMX-F로 빨강·노랑·파랑·초록 블럭을 집어 **같은 색 상자**�
 MuJoCo 시뮬레이션에서 작업 배치·카메라·데이터 형식을 검증하고, 모방학습(ACT/LeRobot)용 시연 데이터셋을 만든다.
 
 ## 진행 단계
-1. **시뮬레이션 (현재)** — 스크립트 전문가(IK)가 자동 시연 → 데이터 형식·학습 파이프라인 검증
-2. **실제 로봇** — OMX-L 리더로 사람이 반복 시연 → 같은 형식으로 저장 → 실제 데이터로 정책 학습
+1. **시뮬레이션 + 자동 시연** — 스크립트 전문가(IK)가 자동 시연 → 데이터 형식·학습 파이프라인 검증
+2. **시뮬레이션 + 리더 시연 (현재)** — 사람이 OMX-L 리더를 손으로 움직여 시뮬 팔로워를 조종·녹화
+3. **실제 로봇** — OMX-L 리더로 사람이 반복 시연 → 같은 형식으로 저장 → 실제 데이터로 정책 학습
    (조명·마찰·그리퍼·카메라 색감 등 sim↔real 차이 때문에 실제 정책은 실제 데이터로 학습)
 
 액션은 **관절 위치 목표 6개** (joint1–5, gripper_joint_1) — 리더 팔 관절값과 같은 의미라 sim/real 데이터 형식이 같다.
@@ -17,6 +18,7 @@ MuJoCo 시뮬레이션에서 작업 배치·카메라·데이터 형식을 검�
 | 블럭 | 듀플로 2×2형: 3.1 × 3.1 cm, 몸체 1.9 cm + 돌기 4개(5 mm) = 높이 2.4 cm, 12 g |
 | 상자 | 색별 4개, 안쪽 12.4 × 12.4 cm, 높이 4 cm (**실물 미정 → 블럭 한 변의 4배로 가정**), 로봇 기준 반경 22 cm, ±72°·±126° |
 | 블럭 배치 | 로봇 정면 ±38°, 반경 13–24 cm, 무작위 위치·회전 |
+| 그리퍼 | 0 = 닫힘, 0.4 = 벌림(시연용, 간격 약 4.8 cm) |
 | 카메라 | `top` 상부 RGB-D (높이 68 cm, D435급 수직 FOV 58°, 깊이 uint16 mm), `wrist` 손목 RGB, `front` 관찰용 |
 | 제어 | 30 Hz, 물리 600 Hz |
 
@@ -27,8 +29,11 @@ omx_block_sort/
   ik.py       grasp site 수치 IK (위에서 수직 집기 + 손목 yaw)
   env.py      BlockSortEnv: reset/step/observe/success
   expert.py   ScriptedExpert: 집기→들기→상자 위→놓기 (빨→노→파→초)
+  ui.py       카메라 상태 UI 그리기 (상단 RGB/깊이, 손목, 관찰, 관절·성공 패널)
 scripts/
-  sim_ui.py          3D 뷰어 + 카메라 상태 UI (상단 RGB/깊이, 손목, 관절·성공 상태)
+  sim_ui.py          자동 시연 보기: 3D 뷰어 + 카메라 상태 UI
+  teleop_leader.py   리더(OMX-L)로 시뮬 팔로워 조종 + 녹화 (카메라 상태 UI 포함)
+  mock_leader.py     가짜 리더 (실제 리더 없이 teleop 시험용, 같은 토픽 발행)
   view_sim.py        MuJoCo 뷰어만
   collect_demos.py   시연 수집 → HDF5
   replay_episode.py  HDF5 → mp4
@@ -46,6 +51,30 @@ $PY scripts/replay_episode.py ~/omx_logan_ws/datasets/block_sort_sim/episode_000
 venv 처음 만들 때: `python3 -m venv ~/omx_logan_ws/.venv && ~/omx_logan_ws/.venv/bin/pip install mujoco h5py imageio imageio-ffmpeg opencv-python`
 (UI 창이 필요하므로 `opencv-python-headless`가 아닌 `opencv-python`)
 
+## 리더로 직접 시연하기 (teleop)
+리더 팔을 손으로 움직이면 시뮬 팔로워가 따라 움직이고, 그 동작을 녹화한다.
+```bash
+# 터미널 1: 리더 연결 (포트는 ls /dev/ttyACM* 로 확인)
+ros2 launch open_manipulator_bringup omx_l_leader_ai.launch.py port_name:=/dev/ttyACM0
+
+# 터미널 2: 시뮬 + 카메라 UI
+source /opt/ros/jazzy/setup.bash
+cd ~/omx_logan_ws/src/omx_block_sort
+~/omx_logan_ws/.venv/bin/python scripts/teleop_leader.py        # → ~/omx_logan_ws/datasets/block_sort_teleop
+```
+| 키 | 동작 |
+|---|---|
+| `r` | 녹화 시작 / 한 번 더 누르면 저장 |
+| `d` | 지금 녹화 버리기 |
+| `n` | 새 블럭 배치 (녹화 중이면 저장 후) |
+| `space` | 일시정지 · `s` 스냅샷 · `q` 종료 |
+
+- 입력 토픽: `/leader/joint_trajectory` (리더 launch의 `joint_trajectory_command_broadcaster`가 그리퍼 반전까지 적용한 **팔로워 목표값**, ROBOTIS physical_ai와 같은 액션 정의)
+- 안전: 명령 속도 제한 `--max-vel 2.0` rad/s → 시작 시 시뮬 팔이 리더 자세로 천천히 따라감. 리더 신호가 0.5초 끊기면 마지막 자세 유지
+- 그리퍼: 시뮬 범위 0(닫힘)–1.0으로 클립. 리더 트리거 범위가 다르면 `--grip-scale`, `--grip-offset`으로 보정
+- 리더 없이 시험: `scripts/mock_leader.py --seed 1000` (터미널 1 대신) + `teleop_leader.py --seed 1000`
+- venv에서 rclpy 사용: ROS를 source하면 됨 (venv에 `pyyaml` 설치 필요)
+
 ## 데이터 형식 (ACT/ALOHA HDF5)
 ```
 episode_XXXX.hdf5
@@ -54,19 +83,27 @@ episode_XXXX.hdf5
   /observations/images/<cam>  (T, H, W, 3) uint8, gzip      (top, wrist)
   /observations/images/top_depth (T, H, W) uint16 mm, gzip  (0 = 무효, 범위 0.1–1.5 m)
   /action                     (T, 6) float32
-  attrs: sim, seed, success, success_mask, colors, fps, cameras
+  attrs: sim, seed, success, success_mask, colors, fps, cameras, source(scripted_expert|leader_teleop)
 ```
-에피소드 하나 = 블럭 4개 전부 정리 (약 25–33초, 760–990 스텝, 약 50 MB).
+에피소드 하나 = 블럭 4개 전부 정리 (자동 시연 기준 약 25–33초, 760–990 스텝).
 실패 에피소드는 기본으로 버림 (`--keep-failed`로 보존).
 
 ## 검증 결과
 - 스크립트 전문가 (작은 상자 7 cm): 10/10 에피소드, 블럭 40/40 성공
 - 스크립트 전문가 (상자 12.4 cm + 깊이 카메라): 8/8 에피소드, 블럭 32/32 성공
+- 상자를 키운 뒤 일부 배치에서 벌린 손가락이 상자 벽에 걸림 → 그리퍼 벌림 0.6→0.4, 블럭을 상자에서 5 cm 이상 떨어뜨려 배치 → 40/40 에피소드, 블럭 160/160 성공
+- 가짜 리더 → ROS 토픽 → teleop 녹화: 실시간 962 스텝, 블럭 4/4 성공
+
+## 성능 메모 (Intel 내장 GPU)
+그림자 렌더가 프레임당 20 ms 이상 → 그림자·반사·MSAA 끔 (카메라 2대 29 → 5.5 ms).
+teleop 루프: 물리+녹화 렌더 약 17 ms + UI 약 13 ms (UI는 15 Hz로 갱신) → 30 Hz 실시간 유지.
+화면 헤더의 `loop` 값이 33 ms를 넘으면 `--no-viewer`로 3D 창을 끄면 된다.
 
 ## 다음 할 일
 - [x] 상단 깊이(RGB-D) 카메라
 - [x] 카메라 상태 UI
 - [ ] 상자 실물 치수 확정 후 반영 (`BIN_INNER`, `BIN_HEIGHT`)
-- [ ] 리더 팔(OMX-L)로 시뮬 팔로워 조종 → 사람 시연 수집 (선택)
+- [x] 리더 팔(OMX-L)로 시뮬 팔로워 조종 → 사람 시연 수집 (가짜 리더로 검증, 실제 리더 연결 시험 필요)
+- [ ] 실제 리더 연결 시험: 그리퍼 트리거 범위 확인 → `--grip-scale/offset`
 - [ ] LeRobot 데이터셋 변환 + ACT 학습
 - [ ] 실제 OMX-L 리더 시연 수집 (같은 형식)

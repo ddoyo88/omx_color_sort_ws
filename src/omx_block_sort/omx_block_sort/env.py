@@ -13,8 +13,7 @@ class BlockSortEnv:
         self.cameras = tuple(cameras)
         self.width, self.height = width, height
         self.depth_cameras = tuple(c for c in depth_cameras if c in self.cameras)
-        self._renderer = None
-        self._depth_renderer = None
+        self._renderers = {}           # (w, h, depth) → mujoco.Renderer
         m = self.model
         self.arm_qadr = np.array([m.joint(j).qposadr[0] for j in S.ARM_JOINTS])
         self.grip_qadr = m.joint(S.GRIPPER_JOINT).qposadr[0]
@@ -45,12 +44,26 @@ class BlockSortEnv:
         self.t = 0
         return self.observe()
 
-    def _sample_block_xy(self, r=S.BLOCK_AREA_RADIUS, ang=S.BLOCK_AREA_ANGLE, min_dist=0.07):
+    def _bin_clearance(self, p):
+        """점 p(xy)에서 가장 가까운 상자 바깥 경계까지 거리."""
+        half = S.BIN_INNER / 2 + S.BIN_WALL
+        best = np.inf
+        for c in self.bin_xy.values():
+            yaw = np.arctan2(c[1], c[0])
+            R = np.array([[np.cos(yaw), np.sin(yaw)], [-np.sin(yaw), np.cos(yaw)]])
+            d = np.abs(R @ (p - c)) - half
+            best = min(best, np.linalg.norm(np.maximum(d, 0)) + min(d.max(), 0))
+        return best
+
+    def _sample_block_xy(self, r=S.BLOCK_AREA_RADIUS, ang=S.BLOCK_AREA_ANGLE, min_dist=0.07,
+                         bin_margin=0.05):
         pts = []
         while len(pts) < len(S.COLOR_NAMES):
             rr = self.rng.uniform(*r)
             aa = np.deg2rad(self.rng.uniform(-ang, ang))
             p = np.array([rr * np.cos(aa), rr * np.sin(aa)])
+            if self._bin_clearance(p) < bin_margin:     # 벌린 손가락이 상자 벽에 걸리지 않게
+                continue
             if all(np.linalg.norm(p - q) > min_dist for q in pts):
                 pts.append(p)
         return pts
@@ -74,24 +87,23 @@ class BlockSortEnv:
                 obs['images'][f'{c}_depth'] = self.render_depth(c)
         return obs
 
+    def _get_renderer(self, w, h, depth):
+        key = (w, h, depth)
+        if key not in self._renderers:
+            r = mujoco.Renderer(self.model, h, w)
+            if depth:
+                r.enable_depth_rendering()
+            self._renderers[key] = r
+        return self._renderers[key]
+
     def render(self, camera, width=None, height=None):
-        w, h = width or self.width, height or self.height
-        if self._renderer is None or (self._renderer.width, self._renderer.height) != (w, h):
-            if self._renderer is not None:
-                self._renderer.close()
-            self._renderer = mujoco.Renderer(self.model, h, w)
-        self._renderer.update_scene(self.data, camera=camera)
-        return self._renderer.render()
+        r = self._get_renderer(width or self.width, height or self.height, False)
+        r.update_scene(self.data, camera=camera)
+        return r.render()
 
     def render_depth(self, camera, width=None, height=None):
         """깊이 이미지 uint16 [mm] (RealSense z16과 같은 형식, 범위 밖 0)."""
-        w, h = width or self.width, height or self.height
-        r = self._depth_renderer
-        if r is None or (r.width, r.height) != (w, h):
-            if r is not None:
-                r.close()
-            r = self._depth_renderer = mujoco.Renderer(self.model, h, w)
-            r.enable_depth_rendering()
+        r = self._get_renderer(width or self.width, height or self.height, True)
         r.update_scene(self.data, camera=camera)
         z = r.render()
         z = np.where((z > S.DEPTH_RANGE[0]) & (z < S.DEPTH_RANGE[1]), z, 0.0)
@@ -117,7 +129,6 @@ class BlockSortEnv:
         return np.array([self.block_in_bin(c) for c in S.COLOR_NAMES])
 
     def close(self):
-        for r in (self._renderer, self._depth_renderer):
-            if r is not None:
-                r.close()
-        self._renderer = self._depth_renderer = None
+        for r in self._renderers.values():
+            r.close()
+        self._renderers.clear()

@@ -16,67 +16,15 @@ import time
 import cv2
 import mujoco
 import mujoco.viewer
-import numpy as np
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
 from omx_block_sort import scene as S  # noqa: E402
 from omx_block_sort.env import BlockSortEnv  # noqa: E402
 from omx_block_sort.expert import ScriptedExpert  # noqa: E402
-from replay_episode import depth_to_color  # noqa: E402
+from omx_block_sort.ui import compose  # noqa: E402
 
-W, H = 400, 300
 WIN = 'Block Sort - Cameras'
-COLOR_BGR = {c: tuple(int(255 * v) for v in reversed(S.COLORS[c][:3])) for c in S.COLOR_NAMES}
-
-
-def label(img, text, sub=None):
-    cv2.rectangle(img, (0, 0), (img.shape[1], 22), (30, 30, 30), -1)
-    cv2.putText(img, text, (6, 16), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (255, 255, 255), 1, cv2.LINE_AA)
-    if sub:
-        cv2.putText(img, sub, (img.shape[1] - 8 - 7 * len(sub), 16), cv2.FONT_HERSHEY_SIMPLEX,
-                    0.42, (180, 220, 255), 1, cv2.LINE_AA)
-    return img
-
-
-def status_panel(env, seed, step, paused, fps, action):
-    p = np.full((150, 2 * W, 3), 245, np.uint8)
-    q = env.data.qpos[env.state_qadr]
-    put = lambda t, x, y, c=(30, 30, 30), s=0.5: cv2.putText(  # noqa: E731
-        p, t, (x, y), cv2.FONT_HERSHEY_SIMPLEX, s, c, 1, cv2.LINE_AA)
-    put(f'episode seed {seed}   step {step}   t={step / S.CTRL_HZ:5.1f}s   '
-        f'{fps:4.1f} fps   {"PAUSED" if paused else "running"}', 10, 22)
-    names = ['j1', 'j2', 'j3', 'j4', 'j5', 'grip']
-    for i, n in enumerate(names):
-        x = 10 + i * 130
-        put(f'{n}', x, 50, (90, 90, 90))
-        put(f'{q[i]:+.2f}', x + 34, 50)
-        put(f'cmd {action[i]:+.2f}', x, 70, (120, 120, 120), 0.42)
-        # 막대: 현재값
-        v = np.clip((q[i] + np.pi) / (2 * np.pi), 0, 1) if i < 5 else np.clip(q[i] / 1.0, 0, 1)
-        cv2.rectangle(p, (x, 78), (x + 110, 86), (210, 210, 210), -1)
-        cv2.rectangle(p, (x, 78), (x + int(110 * v), 86), (90, 140, 230), -1)
-    put('blocks in bin:', 10, 118, (90, 90, 90))
-    for i, (c, ok) in enumerate(zip(S.COLOR_NAMES, env.success_mask())):
-        x = 140 + i * 150
-        cv2.rectangle(p, (x, 104), (x + 18, 122), COLOR_BGR[c], -1)
-        put(f'{c} {"OK" if ok else "-"}', x + 26, 118, (20, 150, 40) if ok else (90, 90, 90))
-    put('space: pause   n: next episode   s: snapshot   q: quit', 10, 142, (140, 140, 140), 0.42)
-    return p
-
-
-def compose(env, seed, step, paused, fps, action):
-    top = cv2.cvtColor(env.render('top', W, H), cv2.COLOR_RGB2BGR)
-    depth_mm = env.render_depth('top', W, H)
-    depth = depth_to_color(depth_mm)
-    wrist = cv2.cvtColor(env.render('wrist', W, H), cv2.COLOR_RGB2BGR)
-    front = cv2.cvtColor(env.render('front', W, H), cv2.COLOR_RGB2BGR)
-    valid = depth_mm[depth_mm > 0]
-    dsub = f'{valid.min()}-{valid.max()} mm' if valid.size else 'no data'
-    grid = np.vstack([
-        np.hstack([label(top, 'top RGB (D435-like)'), label(depth, 'top depth', dsub)]),
-        np.hstack([label(wrist, 'wrist'), label(front, 'front (viewer only)')]),
-    ])
-    return np.vstack([grid, status_panel(env, seed, step, paused, fps, action)])
+HINTS = 'space: pause   n: next episode   s: snapshot   q: quit'
 
 
 def main():
@@ -114,7 +62,9 @@ def main():
                 viewer.sync()
             fps = 0.9 * fps + 0.1 / max(time.time() - t_last, 1e-6)
             t_last = time.time()
-            frame = compose(env, seed, step, paused, fps, a)
+            header = (f'SIM expert   seed {seed}   step {step}   t={step / S.CTRL_HZ:5.1f}s   '
+                      f'{fps:4.1f} fps   {"PAUSED" if paused else "running"}')
+            frame = compose(env, header, a, HINTS)
             cv2.imshow(WIN, frame)
             wait = max(1, int(1000 * (1.0 / S.CTRL_HZ - (time.time() - t0))))
             k = cv2.waitKey(wait) & 0xFF

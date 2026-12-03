@@ -38,7 +38,7 @@ CTRL_HZ = 30
 SUBSTEPS = 20               # timestep = 1/(30*20) s
 ARM_JOINTS = ('joint1', 'joint2', 'joint3', 'joint4', 'joint5')
 GRIPPER_JOINT = 'gripper_joint_1'
-GRIPPER_OPEN = 0.6
+GRIPPER_OPEN = 0.4          # 손가락 끝 간격 약 4.8cm (블럭 3.1cm). 크게 벌리면 상자 벽에 걸림
 GRIPPER_CLOSED = 0.0
 TOP_CAM_POS = (0.05, 0.0, 0.68)
 DEPTH_CAMERAS = ('top',)       # 깊이도 함께 기록할 카메라
@@ -80,6 +80,8 @@ def build_spec():
     spec.option.timestep = 1.0 / (CTRL_HZ * SUBSTEPS)
     spec.visual.global_.offwidth = 1280
     spec.visual.global_.offheight = 960
+    # 내장 GPU에서도 30 Hz 실시간: 그림자·반사·MSAA 끔 (렌더 29ms → 5ms)
+    spec.visual.quality.offsamples = 0
     spec.stat.center = [0.1, 0, 0.1]
     spec.stat.extent = 0.6
     spec.visual.headlight.ambient = [0.25, 0.25, 0.25]
@@ -91,13 +93,13 @@ def build_spec():
                            builtin=mujoco.mjtBuiltin.mjBUILTIN_CHECKER,
                            rgb1=[0.62, 0.60, 0.56], rgb2=[0.56, 0.54, 0.50],
                            width=300, height=300)
-    mat = spec.add_material(name='table', reflectance=0.05, texrepeat=[10, 10],
+    mat = spec.add_material(name='table', reflectance=0.0, texrepeat=[10, 10],
                             texuniform=True)
     mat.textures[mujoco.mjtTextureRole.mjTEXROLE_RGB] = tex.name
     wb.add_geom(name='floor', type=mujoco.mjtGeom.mjGEOM_PLANE, size=[1, 1, 0.05],
                 material='table', friction=[1.0, 0.005, 0.0001])
     wb.add_light(pos=[0.2, 0.0, 1.2], dir=[0, 0, -1], type=mujoco.mjtLightType.mjLIGHT_DIRECTIONAL,
-                 diffuse=[0.45, 0.45, 0.45], castshadow=True)
+                 diffuse=[0.45, 0.45, 0.45], castshadow=False)
 
     # 블럭 (freejoint)
     for name, rgba in COLORS.items():

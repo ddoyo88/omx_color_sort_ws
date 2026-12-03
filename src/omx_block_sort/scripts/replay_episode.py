@@ -4,19 +4,16 @@
   python scripts/replay_episode.py datasets/block_sort_sim/episode_0000.hdf5
 """
 import argparse
+import os
+import sys
 
 import cv2
 import h5py
 import imageio
 import numpy as np
 
-
-def depth_to_color(d, near=450, far=690):
-    """uint16 mm → BGR 컬러맵 (가까울수록 따뜻한 색, 0=검정)."""
-    x = np.clip((far - d.astype(np.float32)) / (far - near), 0, 1)
-    c = cv2.applyColorMap((x * 255).astype(np.uint8), cv2.COLORMAP_TURBO)
-    c[d == 0] = 0
-    return c
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
+from omx_block_sort.ui import depth_to_color  # noqa: E402
 
 
 def main():

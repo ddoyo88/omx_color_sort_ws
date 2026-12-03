@@ -40,12 +40,13 @@ def run_episode(env, seed, noise, speed_range):
     return buf, env.success_mask()
 
 
-def save(path, buf, seed, mask):
+def save(path, buf, seed, mask, **extra_attrs):
     cameras = list(buf['images'])
     with h5py.File(path, 'w') as f:
         f.attrs.update(sim=True, seed=seed, success=bool(mask.all()),
                        success_mask=mask, colors=S.COLOR_NAMES, fps=S.CTRL_HZ,
-                       cameras=list(cameras))
+                       cameras=list(cameras), source='scripted_expert')
+        f.attrs.update(extra_attrs)
         o = f.create_group('observations')
         o['qpos'] = np.asarray(buf['qpos'], np.float32)
         o['qvel'] = np.asarray(buf['qvel'], np.float32)
