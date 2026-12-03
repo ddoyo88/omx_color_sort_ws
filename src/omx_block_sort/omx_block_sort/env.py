@@ -6,12 +6,15 @@ from . import scene as S
 
 
 class BlockSortEnv:
-    def __init__(self, cameras=('top', 'wrist'), width=320, height=240):
+    def __init__(self, cameras=('top', 'wrist'), width=320, height=240,
+                 depth_cameras=S.DEPTH_CAMERAS):
         self.model = S.build_model()
         self.data = mujoco.MjData(self.model)
         self.cameras = tuple(cameras)
         self.width, self.height = width, height
+        self.depth_cameras = tuple(c for c in depth_cameras if c in self.cameras)
         self._renderer = None
+        self._depth_renderer = None
         m = self.model
         self.arm_qadr = np.array([m.joint(j).qposadr[0] for j in S.ARM_JOINTS])
         self.grip_qadr = m.joint(S.GRIPPER_JOINT).qposadr[0]
@@ -42,7 +45,7 @@ class BlockSortEnv:
         self.t = 0
         return self.observe()
 
-    def _sample_block_xy(self, r=(0.13, 0.24), ang=42, min_dist=0.07):
+    def _sample_block_xy(self, r=S.BLOCK_AREA_RADIUS, ang=S.BLOCK_AREA_ANGLE, min_dist=0.07):
         pts = []
         while len(pts) < len(S.COLOR_NAMES):
             rr = self.rng.uniform(*r)
@@ -67,6 +70,8 @@ class BlockSortEnv:
         }
         if images:
             obs['images'] = {c: self.render(c) for c in self.cameras}
+            for c in self.depth_cameras:
+                obs['images'][f'{c}_depth'] = self.render_depth(c)
         return obs
 
     def render(self, camera, width=None, height=None):
@@ -77,6 +82,20 @@ class BlockSortEnv:
             self._renderer = mujoco.Renderer(self.model, h, w)
         self._renderer.update_scene(self.data, camera=camera)
         return self._renderer.render()
+
+    def render_depth(self, camera, width=None, height=None):
+        """깊이 이미지 uint16 [mm] (RealSense z16과 같은 형식, 범위 밖 0)."""
+        w, h = width or self.width, height or self.height
+        r = self._depth_renderer
+        if r is None or (r.width, r.height) != (w, h):
+            if r is not None:
+                r.close()
+            r = self._depth_renderer = mujoco.Renderer(self.model, h, w)
+            r.enable_depth_rendering()
+        r.update_scene(self.data, camera=camera)
+        z = r.render()
+        z = np.where((z > S.DEPTH_RANGE[0]) & (z < S.DEPTH_RANGE[1]), z, 0.0)
+        return (z * 1000).astype(np.uint16)
 
     # ---------- task state ----------
     def block_pose(self, color):
@@ -98,6 +117,7 @@ class BlockSortEnv:
         return np.array([self.block_in_bin(c) for c in S.COLOR_NAMES])
 
     def close(self):
-        if self._renderer is not None:
-            self._renderer.close()
-            self._renderer = None
+        for r in (self._renderer, self._depth_renderer):
+            if r is not None:
+                r.close()
+        self._renderer = self._depth_renderer = None

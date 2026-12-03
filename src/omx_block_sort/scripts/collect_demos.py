@@ -7,6 +7,7 @@ episode_XXXX.hdf5
   /observations/qpos           (T, 6)  float32   joint1-5, gripper_joint_1 (rad)
   /observations/qvel           (T, 6)  float32
   /observations/images/<cam>   (T, H, W, 3) uint8  (gzip)
+  /observations/images/top_depth (T, H, W) uint16 [mm] (gzip, 0 = 무효)
   /action                      (T, 6)  float32   관절 위치 목표 (리더 팔 관절값과 같은 의미)
   attrs: sim, seed, success, success_mask, colors, fps, cameras
 """
@@ -28,18 +29,19 @@ def run_episode(env, seed, noise, speed_range):
     rng = np.random.default_rng(seed)
     obs = env.reset(seed)
     expert = ScriptedExpert(env, noise=noise, speed=rng.uniform(*speed_range), rng=rng)
-    buf = {'qpos': [], 'qvel': [], 'action': [], 'images': {c: [] for c in env.cameras}}
+    buf = {'qpos': [], 'qvel': [], 'action': [], 'images': {c: [] for c in obs['images']}}
     for a in expert.actions():
         buf['qpos'].append(obs['qpos'])
         buf['qvel'].append(obs['qvel'])
-        for c in env.cameras:
-            buf['images'][c].append(obs['images'][c])
+        for c, img in obs['images'].items():
+            buf['images'][c].append(img)
         buf['action'].append(a)
         obs = env.step(a)
     return buf, env.success_mask()
 
 
-def save(path, buf, seed, mask, cameras):
+def save(path, buf, seed, mask):
+    cameras = list(buf['images'])
     with h5py.File(path, 'w') as f:
         f.attrs.update(sim=True, seed=seed, success=bool(mask.all()),
                        success_mask=mask, colors=S.COLOR_NAMES, fps=S.CTRL_HZ,
@@ -49,7 +51,7 @@ def save(path, buf, seed, mask, cameras):
         o['qvel'] = np.asarray(buf['qvel'], np.float32)
         im = o.create_group('images')
         for c in cameras:
-            arr = np.asarray(buf['images'][c], np.uint8)
+            arr = np.asarray(buf['images'][c])
             im.create_dataset(c, data=arr, chunks=(1, *arr.shape[1:]),
                               compression='gzip', compression_opts=4)
         f['action'] = np.asarray(buf['action'], np.float32)
@@ -61,6 +63,7 @@ def main():
     ap.add_argument('--out', default=os.path.expanduser('~/omx_logan_ws/datasets/block_sort_sim'))
     ap.add_argument('--start-seed', type=int, default=0)
     ap.add_argument('--cameras', default='top,wrist')
+    ap.add_argument('--depth', default='top', help="깊이 기록 카메라 (빈 문자열=없음)")
     ap.add_argument('--width', type=int, default=320)
     ap.add_argument('--height', type=int, default=240)
     ap.add_argument('--noise', type=float, default=0.002, help='목표 위치 노이즈 (m)')
@@ -69,7 +72,8 @@ def main():
     args = ap.parse_args()
 
     os.makedirs(args.out, exist_ok=True)
-    env = BlockSortEnv(cameras=args.cameras.split(','), width=args.width, height=args.height)
+    env = BlockSortEnv(cameras=args.cameras.split(','), width=args.width, height=args.height,
+                       depth_cameras=[c for c in args.depth.split(',') if c])
     saved, seed = 0, args.start_seed
     while saved < args.episodes:
         t0 = time.time()
@@ -82,7 +86,7 @@ def main():
         ok = bool(mask.all())
         if ok or args.keep_failed:
             path = os.path.join(args.out, f'episode_{saved:04d}.hdf5')
-            save(path, buf, seed, mask, env.cameras)
+            save(path, buf, seed, mask)
             saved += 1
         print(f'seed {seed}: T={len(buf["action"])} success={mask.astype(int)} '
               f'{"saved" if ok or args.keep_failed else "dropped"} ({time.time() - t0:.1f}s)')

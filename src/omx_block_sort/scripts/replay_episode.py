@@ -5,9 +5,18 @@
 """
 import argparse
 
+import cv2
 import h5py
 import imageio
 import numpy as np
+
+
+def depth_to_color(d, near=450, far=690):
+    """uint16 mm → BGR 컬러맵 (가까울수록 따뜻한 색, 0=검정)."""
+    x = np.clip((far - d.astype(np.float32)) / (far - near), 0, 1)
+    c = cv2.applyColorMap((x * 255).astype(np.uint8), cv2.COLORMAP_TURBO)
+    c[d == 0] = 0
+    return c
 
 
 def main():
@@ -17,7 +26,13 @@ def main():
     args = ap.parse_args()
     with h5py.File(args.episode, 'r') as f:
         cams = list(f['observations/images'])
-        frames = np.concatenate([f[f'observations/images/{c}'][:] for c in cams], axis=2)
+        tiles = []
+        for c in cams:
+            a = f[f'observations/images/{c}'][:]
+            if a.ndim == 3:   # 깊이(mm) → 컬러맵
+                a = np.stack([cv2.cvtColor(depth_to_color(d), cv2.COLOR_BGR2RGB) for d in a])
+            tiles.append(a)
+        frames = np.concatenate(tiles, axis=2)
         fps = int(f.attrs['fps'])
         print(f'T={len(frames)} cams={cams} success={f.attrs["success_mask"]} seed={f.attrs["seed"]}')
         print('action min', f['action'][:].min(0).round(2), 'max', f['action'][:].max(0).round(2))

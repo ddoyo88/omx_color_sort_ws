@@ -15,9 +15,9 @@ MuJoCo 시뮬레이션에서 작업 배치·카메라·데이터 형식을 검�
 |---|---|
 | 로봇 | ROBOTIS OMX-F MJCF (`~/omx_ws` 원본, 수정 없이 `MjSpec`으로 로드) |
 | 블럭 | 듀플로 2×2형: 3.1 × 3.1 cm, 몸체 1.9 cm + 돌기 4개(5 mm) = 높이 2.4 cm, 12 g |
-| 상자 | 색별 4개, 로봇 주변 배치 (`scene.py`의 `BIN_*`) |
-| 블럭 배치 | 로봇 정면 ±42°, 반경 13–24 cm, 무작위 위치·회전 |
-| 카메라 | `top`(상부 고정), `wrist`(손목), `front`(관찰용) |
+| 상자 | 색별 4개, 안쪽 12.4 × 12.4 cm, 높이 4 cm (**실물 미정 → 블럭 한 변의 4배로 가정**), 로봇 기준 반경 22 cm, ±72°·±126° |
+| 블럭 배치 | 로봇 정면 ±38°, 반경 13–24 cm, 무작위 위치·회전 |
+| 카메라 | `top` 상부 RGB-D (높이 68 cm, D435급 수직 FOV 58°, 깊이 uint16 mm), `wrist` 손목 RGB, `front` 관찰용 |
 | 제어 | 30 Hz, 물리 600 Hz |
 
 ## 파일
@@ -28,7 +28,8 @@ omx_block_sort/
   env.py      BlockSortEnv: reset/step/observe/success
   expert.py   ScriptedExpert: 집기→들기→상자 위→놓기 (빨→노→파→초)
 scripts/
-  view_sim.py        MuJoCo 뷰어로 시연 보기
+  sim_ui.py          3D 뷰어 + 카메라 상태 UI (상단 RGB/깊이, 손목, 관절·성공 상태)
+  view_sim.py        MuJoCo 뷰어만
   collect_demos.py   시연 수집 → HDF5
   replay_episode.py  HDF5 → mp4
 ```
@@ -38,18 +39,20 @@ scripts/
 cd ~/omx_logan_ws/src/omx_block_sort
 PY=~/omx_logan_ws/.venv/bin/python      # mujoco, h5py, opencv, imageio
 
-$PY scripts/view_sim.py                              # 3D 뷰어
+$PY scripts/sim_ui.py                                # 3D 뷰어 + 카메라 UI (space/n/s/q)
 $PY scripts/collect_demos.py --episodes 50           # → ~/omx_logan_ws/datasets/block_sort_sim
 $PY scripts/replay_episode.py ~/omx_logan_ws/datasets/block_sort_sim/episode_0000.hdf5
 ```
 venv 처음 만들 때: `python3 -m venv ~/omx_logan_ws/.venv && ~/omx_logan_ws/.venv/bin/pip install mujoco h5py imageio imageio-ffmpeg opencv-python`
+(UI 창이 필요하므로 `opencv-python-headless`가 아닌 `opencv-python`)
 
 ## 데이터 형식 (ACT/ALOHA HDF5)
 ```
 episode_XXXX.hdf5
   /observations/qpos          (T, 6) float32
   /observations/qvel          (T, 6) float32
-  /observations/images/<cam>  (T, H, W, 3) uint8, gzip
+  /observations/images/<cam>  (T, H, W, 3) uint8, gzip      (top, wrist)
+  /observations/images/top_depth (T, H, W) uint16 mm, gzip  (0 = 무효, 범위 0.1–1.5 m)
   /action                     (T, 6) float32
   attrs: sim, seed, success, success_mask, colors, fps, cameras
 ```
@@ -57,10 +60,13 @@ episode_XXXX.hdf5
 실패 에피소드는 기본으로 버림 (`--keep-failed`로 보존).
 
 ## 검증 결과
-- 스크립트 전문가: 10/10 에피소드, 블럭 40/40 성공
+- 스크립트 전문가 (작은 상자 7 cm): 10/10 에피소드, 블럭 40/40 성공
+- 스크립트 전문가 (상자 12.4 cm + 깊이 카메라): 8/8 에피소드, 블럭 32/32 성공
 
 ## 다음 할 일
-- [ ] 상단 깊이(RGB-D) 카메라, 상자 실제 크기 반영
-- [ ] 카메라 상태 UI
+- [x] 상단 깊이(RGB-D) 카메라
+- [x] 카메라 상태 UI
+- [ ] 상자 실물 치수 확정 후 반영 (`BIN_INNER`, `BIN_HEIGHT`)
+- [ ] 리더 팔(OMX-L)로 시뮬 팔로워 조종 → 사람 시연 수집 (선택)
 - [ ] LeRobot 데이터셋 변환 + ACT 학습
 - [ ] 실제 OMX-L 리더 시연 수집 (같은 형식)

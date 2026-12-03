@@ -24,12 +24,15 @@ STUD_RADIUS = 0.0047
 STUD_PITCH = 0.016          # 돌기 중심 간격
 BLOCK_BODY_H = BLOCK_HEIGHT - STUD_HEIGHT
 BLOCK_MASS = 0.012          # kg
-BIN_INNER = 0.07            # 상자 안쪽 한 변
+# 상자: 실물 미정 → 블럭 한 변의 약 4배로 가정 (확정되면 여기만 수정)
+BIN_INNER = 4 * BLOCK_SIZE  # 안쪽 한 변 12.4cm
 BIN_WALL = 0.004
-BIN_HEIGHT = 0.03
-# 상자 위치: 로봇 기준 반경/각도 (deg). 블럭 작업 영역은 정면 ±35°.
-BIN_RADIUS = 0.20
-BIN_ANGLES_DEG = (75, 120, -75, -120)
+BIN_HEIGHT = 0.04
+# 상자 위치: 로봇 기준 반경/각도 (deg). 블럭 작업 영역은 정면 ±38°.
+BIN_RADIUS = 0.22
+BIN_ANGLES_DEG = (72, 126, -72, -126)
+BLOCK_AREA_ANGLE = 38       # 블럭 배치 각도 범위 ±deg
+BLOCK_AREA_RADIUS = (0.13, 0.24)
 
 CTRL_HZ = 30
 SUBSTEPS = 20               # timestep = 1/(30*20) s
@@ -37,6 +40,9 @@ ARM_JOINTS = ('joint1', 'joint2', 'joint3', 'joint4', 'joint5')
 GRIPPER_JOINT = 'gripper_joint_1'
 GRIPPER_OPEN = 0.6
 GRIPPER_CLOSED = 0.0
+TOP_CAM_POS = (0.05, 0.0, 0.68)
+DEPTH_CAMERAS = ('top',)       # 깊이도 함께 기록할 카메라
+DEPTH_RANGE = (0.1, 1.5)       # m, 범위 밖은 0 (RealSense처럼)
 HOME_Q = np.array([0.0, -0.6, 0.3, 1.2, 0.0, GRIPPER_OPEN])
 
 _DEFAULT_OMX = os.path.expanduser(
@@ -129,9 +135,12 @@ def build_spec():
     link5.add_site(name='grasp', pos=[0.052, -0.0016, 0], size=[0.004] * 3,
                    rgba=[1, 0, 1, 0.5], group=4)
 
-    # 카메라: 고정 상부(실제 USB 카메라 대응) + 손목
-    wb.add_camera(name='top', pos=[0.12, 0.0, 0.62], xyaxes=[0, -1, 0, 1, 0, 0],
-                  fovy=58)
+    # 카메라: 상부 RGB-D (RealSense D435급, 깊이 수직 FOV 58°) + 손목 + 관찰용
+    wb.add_camera(name='top', pos=[TOP_CAM_POS[0], TOP_CAM_POS[1], TOP_CAM_POS[2]],
+                  xyaxes=[0, -1, 0, 1, 0, 0], fovy=58)
+    wb.add_geom(name='top_cam_body', type=mujoco.mjtGeom.mjGEOM_BOX,
+                size=[0.0125, 0.045, 0.0125], pos=[TOP_CAM_POS[0], TOP_CAM_POS[1], TOP_CAM_POS[2] + 0.013],
+                rgba=[0.15, 0.15, 0.15, 1], contype=0, conaffinity=0)
     wb.add_camera(name='front', pos=[0.55, 0.0, 0.45], xyaxes=[0, 1, 0, -0.68, 0, 0.73],
                   fovy=50)
     # 손가락 방향(link5 +x)을 약간 내려다봄
