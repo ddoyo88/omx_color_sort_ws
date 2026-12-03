@@ -1,0 +1,13 @@
+build/
+install/
+log/
+__pycache__/
+*.pyc
+.vscode/browse.vc.db*
+config.env
+*.env
+# 대용량 데이터
+datasets/
+outputs/
+*.mp4
+.venv/
