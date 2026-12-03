@@ -11,6 +11,10 @@
 
 ## 패키지
 - `src/omx_mujoco` — OMX-F MuJoCo + ros2_control (Gazebo와 같은 컨트롤러)
+- `src/omx_block_sort` — **블럭 정리** 프로젝트: 색 블럭 분류 MuJoCo 시뮬 + 시연 데이터 수집 (순수 Python, `.venv` 사용, COLCON_IGNORE)
+
+## 작업 규칙
+- 작업 단위마다 바로 git 커밋, README 항상 갱신
 
 ## 빌드
 ```bash
