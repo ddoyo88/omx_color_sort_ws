@@ -36,8 +36,10 @@ from omx_block_sort import scene as S  # noqa: E402
 from omx_block_sort.env import BlockSortEnv  # noqa: E402
 from omx_block_sort.calib import DEFAULT_PATH as CALIB_PATH, LeaderCalib  # noqa: E402
 from omx_block_sort.control_panel import ControlPanel  # noqa: E402
-from omx_block_sort.dataset import Recorder  # noqa: E402
-from omx_block_sort.ui import PANEL_ORIGIN, compose  # noqa: E402
+from omx_block_sort.coverage import Coverage  # noqa: E402
+from omx_block_sort.dataset import Recorder, blocks_attr  # noqa: E402
+from omx_block_sort.ui import PANEL_ORIGIN, compose, window_closed  # noqa: E402
+from omx_block_sort.coverage import overlay_top  # noqa: E402
 
 JOINTS = (*S.ARM_JOINTS, S.GRIPPER_JOINT)
 WIN = 'Block Sort - Leader Teleop'
@@ -88,12 +90,14 @@ def main():
     ap.add_argument('--seed', type=int, default=1000)
     ap.add_argument('--out', default=os.path.expanduser('~/omx_logan_ws/datasets/block_sort_teleop'))
     ap.add_argument('--calib', default=CALIB_PATH, help='리더 보정 파일 (없으면 보정 없이 사용)')
+    ap.add_argument('--mode', choices=['full', 'block'], default='full',
+                    help='녹화 단위: full = 블럭 4개, block = 블럭 1개 (녹화 탭에서도 전환)')
     ap.add_argument('--max-vel', type=float, default=2.0, help='관절 명령 최대 속도 rad/s (안전/동기화)')
     ap.add_argument('--no-viewer', action='store_true', help='MuJoCo 3D 창 끄기 (더 가벼움)')
     ap.add_argument('--ui-every', type=int, default=2, help='카메라 UI 갱신 주기 (틱)')
     ap.add_argument('--headless', action='store_true', help='창 없이 (테스트용)')
     ap.add_argument('--auto-record', action='store_true',
-                    help='리더 연결되면 자동 녹화, 4개 성공 또는 리더 끊김 시 저장 후 종료 (테스트용)')
+                    help='테스트용: 리더 연결 중 계속 녹화(자동 저장), 리더 끊기면 종료')
     args = ap.parse_args()
 
     rclpy.init()
@@ -107,6 +111,9 @@ def main():
     calib = LeaderCalib.load(args.calib)
     recorder = Recorder(args.out)
     panel = ControlPanel(env.model, calib, args.calib, recorder)
+    cov = Coverage.from_episodes(env, recorder.episodes)
+    panel.cov, panel.blocks_now = cov, env.block_poses
+    recorder.mode = args.mode
     print(f'보정 파일: {args.calib} ({"로드" if os.path.exists(args.calib) else "없음 — 캘리브레이션 탭에서 생성"})')
     state = {'cmd': S.HOME_Q.copy()}
 
@@ -126,13 +133,42 @@ def main():
     cmd = S.HOME_Q.copy()
     max_d = args.max_vel / S.CTRL_HZ
     paused, quit_ = False, False
-    saved_total, done_hold, tick, frame = 0, 0, 0, None
+    saved_total, tick, frame = 0, 0, None
     loop_ms = 0.0
     print(f'리더 토픽 대기: {args.topic}  (ROS_DOMAIN_ID={os.environ.get("ROS_DOMAIN_ID", "0")})')
 
+    def target_color():
+        """블럭 1개 모드의 대상: 아직 상자에 없는 블럭 중 순서상 첫 번째."""
+        for c, ok in zip(S.COLOR_NAMES, env.success_mask()):
+            if not ok:
+                return c
+        return None
+
+    def begin_meta():
+        meta = {'block_init': blocks_attr(env.block_poses())}
+        if recorder.mode == 'block':
+            meta['target_color'] = target_color() or ''
+        return meta
+
+    recorder.begin_hook = begin_meta
+
+    def episode_done():
+        """자동 저장 조건: 대상 블럭(들)이 상자 안 + 팔이 홈 자세."""
+        mask = env.success_mask()
+        tgt = recorder.meta.get('target_color')
+        if recorder.mode == 'block' and tgt:
+            placed = bool(mask[S.COLOR_NAMES.index(tgt)])
+        else:
+            placed = bool(mask.all())
+        return placed and env.near_home()
+
     def new_layout():
         nonlocal seed, obs, cmd
-        seed += 1
+        if panel.cov_priority:                     # 빈 곳 우선: 후보 40개 중 덜 모인 칸에 놓이는 배치
+            cands = range(seed + 1, seed + 41)
+            seed = max(cands, key=lambda s_: cov.score_layout(env.preview_layout(s_)))
+        else:
+            seed += 1
         obs = env.reset(seed)
         cmd = env.data.qpos[env.state_qadr].copy()
         panel.target = cmd.copy() if panel.mode == 'manual' else None
@@ -141,7 +177,11 @@ def main():
         nonlocal saved_total
         if recorder.save(seed, env.success_mask()):
             saved_total += 1
-            if recorder.auto_new_layout:
+            info = recorder.last_saved
+            if info.get('blocks'):
+                cov.add_episode(info['blocks'], info.get('target') if info['mode'] == 'block' else None)
+            # 블럭 1개 모드는 4개 다 넣었을 때만 새 배치
+            if recorder.auto_new_layout and (recorder.mode == 'full' or env.success_mask().all()):
                 new_layout()
             return True
         return False
@@ -157,24 +197,26 @@ def main():
             if target is not None:
                 cmd = cmd + np.clip(target - cmd, -max_d, max_d)     # 속도 제한
             state['cmd'] = cmd
-            recorder.tick(obs, cmd)           # 관측(영상+관절 각도)과 이번 명령을 같은 프레임으로 기록
+            # 관측(영상+관절 각도)과 이번 명령을 같은 프레임으로 기록
+            recorder.tick(obs, cmd, done=recorder.recording and episode_done())
             if viewer is not None:
                 with viewer.lock():
                     obs = env.step(cmd)
             else:
                 obs = env.step(cmd)
 
-        # --- 자동 녹화 (테스트용) ---
+        # --- 자동 녹화 (테스트용): 리더가 연결돼 있는 동안 계속 녹화, 자동 저장, 리더 끊기면 종료 ---
         if args.auto_record:
             recorder.use_countdown = recorder.auto_new_layout = False
-            if connected and recorder.state == 'idle' and saved_total == 0:
+            if connected and recorder.state == 'idle' and not env.success_mask().all():
                 recorder.start()
-                print('자동 녹화 시작')
-            if recorder.recording and env.success_mask().all():
-                done_hold += 1
-            if recorder.recording and (done_hold > S.CTRL_HZ or (not connected and count > 0)):
-                save_rec()
+            if not connected and count > 0:
+                if recorder.recording and episode_done():
+                    save_rec()
                 quit_ = True
+
+        if recorder.want_save:                 # 자동 저장 (넣고 홈 복귀)
+            save_rec()
 
         # --- 패널 요청 ---
         while panel.requests:
@@ -196,11 +238,16 @@ def main():
             link = f'리더 연결 ({lag * 1000:.0f} ms)' if connected else (
                 '리더 끊김' if leader is not None else '리더 대기 중')
             mode = '캘리브레이션' if panel.tab == 'calib' else {'leader': '리더', 'manual': '수동'}[panel.mode]
-            header = f'[{mode}]  seed {seed}   {link}   데이터셋 {len(recorder.episodes)}개'
+            unit = '블럭 1개' if recorder.mode == 'block' else '블럭 4개'
+            header = f'[{mode} · {unit}]  seed {seed}   {link}   데이터셋 {len(recorder.episodes)}개'
             if recorder.recording:
                 header += f'   녹화 {recorder.n_frames / S.CTRL_HZ:4.1f}s'
             header += f'   loop {loop_ms:4.1f}ms'
-            if recorder.recording:
+            tgt = recorder.meta.get('target_color') if recorder.recording else None
+            if recorder.recording and recorder.mode == 'block' and tgt:
+                kr = {'red': '빨강', 'yellow': '노랑', 'blue': '파랑', 'green': '초록'}[tgt]
+                badge = (f'● REC {kr} {recorder.n_frames / S.CTRL_HZ:3.0f}s', (220, 40, 40))
+            elif recorder.recording:
                 badge = (f'● REC {recorder.n_frames / S.CTRL_HZ:4.1f}s', (220, 40, 40))
             elif recorder.state == 'countdown':
                 badge = (f'시작 {recorder.countdown_left()}…', (230, 130, 0))
@@ -211,16 +258,18 @@ def main():
             else:
                 badge = None
             if tick % args.ui_every == 0 or frame is None:   # UI는 15 Hz, 제어·녹화는 30 Hz
+                ov = (lambda img: overlay_top(img, cov, panel.cov_filter)) if panel.cov_overlay else None
                 frame = compose(env, header, cmd, HINTS, panel.draw(cmd, connected), badge,
-                                images=obs['images'])
+                                images=obs['images'], top_overlay=ov)
                 cv2.imshow(WIN, frame)
             tick += 1
             loop_ms = 0.9 * loop_ms + 100 * (time.time() - t0)
             wait = max(1, int(1000 * (1.0 / S.CTRL_HZ - (time.time() - t0))))
             k = cv2.waitKey(wait) & 0xFF
-            if k in (ord('q'), 27) or cv2.getWindowProperty(WIN, cv2.WND_PROP_VISIBLE) < 1:
-                if recorder.recording:
-                    save_rec()
+            if k in (ord('q'), 27) or window_closed(WIN):
+                if recorder.state != 'idle':       # 끝나지 않은 녹화는 저장하지 않음 (데이터셋 오염 방지)
+                    recorder.discard()
+                    print('종료: 진행 중이던 녹화는 버림')
                 break
             if k == ord(' '):
                 paused = not paused

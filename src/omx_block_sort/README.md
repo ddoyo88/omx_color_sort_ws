@@ -32,7 +32,8 @@ omx_block_sort/
   ui.py             UI 그리기: 상단 RGB / 상단 깊이 / 손목 + 오른쪽 아래 패널 + 상태줄 (한글: Pillow+Noto CJK)
   control_panel.py  조작 패널: 리더/수동 모드, 관절·직교 조그, 홈·열기·닫기 + 캘리브레이션 탭
   calib.py          리더 보정값 (관절 영점 오프셋, 그리퍼 범위) 로드/저장/적용
-  dataset.py        에피소드 HDF5 저장·목록·휴지통 + Recorder(카운트다운·녹화·저장)
+  dataset.py        에피소드 HDF5 저장·목록·휴지통 + Recorder(카운트다운·녹화·자동 저장, 블럭 4개/1개 단위)
+  coverage.py       커버리지: 블럭 시작 위치 격자(1.5 cm)·회전 분포, 빈 곳 우선 배치 점수, 상단 화면 겹치기
 scripts/
   sim_ui.py          자동 시연 보기: 3D 뷰어 + 카메라 상태 UI
   teleop_leader.py   리더(OMX-L)로 시뮬 팔로워 조종 + 녹화 (카메라 상태 UI 포함)
@@ -61,6 +62,7 @@ PY=~/omx_logan_ws/.venv/bin/python      # mujoco, h5py, opencv, imageio
 
 $PY scripts/sim_ui.py                                # 3D 뷰어 + 카메라 UI (space/n/s/q)
 $PY scripts/collect_demos.py --episodes 50           # → ~/omx_logan_ws/datasets/block_sort_sim
+$PY scripts/collect_demos.py --episodes 200 --per-block   # 블럭 1개 단위 (배치 1번 → 에피소드 4개, 블럭마다 홈 복귀)
 $PY scripts/replay_episode.py ~/omx_logan_ws/datasets/block_sort_sim/episode_0000.hdf5
 ```
 venv 처음 만들 때: `python3 -m venv ~/omx_logan_ws/.venv && ~/omx_logan_ws/.venv/bin/pip install mujoco h5py imageio imageio-ffmpeg opencv-python pyyaml reportlab fonttools`
@@ -101,7 +103,7 @@ cd ~/omx_logan_ws/src/omx_block_sort
 - 입력 토픽: `/leader/joint_trajectory` (리더 launch의 `joint_trajectory_command_broadcaster`가 그리퍼 반전까지 적용한 **팔로워 목표값**, ROBOTIS physical_ai와 같은 액션 정의)
 - 안전: 명령 속도 제한 `--max-vel 2.0` rad/s → 시작 시 시뮬 팔이 리더 자세로 천천히 따라감. 리더 신호가 0.5초 끊기면 마지막 자세 유지
 - 그리퍼: 캘리브레이션 전에는 리더값 그대로 0–1.0으로 클립, 캘리브레이션 후에는 트리거 범위 → 0.5–0
-- 리더 없이 시험: `scripts/mock_leader.py --seed 1000` (터미널 1 대신) + `teleop_leader.py --seed 1000`
+- 리더 없이 시험: `scripts/mock_leader.py --seed 1000 [--per-block]` (터미널 1 대신) + `teleop_leader.py --seed 1000 [--mode block]`
 - venv에서 rclpy 사용: ROS를 source하면 됨 (venv에 `pyyaml` 설치 필요)
 - 3D 뷰어 Key 슬라이더용 키프레임 `home`, `zero` (키프레임이 1개뿐이면 뷰어에서 Save/Load key 시 오류로 종료될 수 있어 2개로 둠)
 
@@ -118,11 +120,26 @@ teleop이 30 Hz로 매 프레임 다음을 함께 저장한다:
 ### 녹화 탭 (패널 → "녹화")
 - **● 녹화 시작** → 3초 카운트다운 후 녹화 (`r` 키도 같음). 녹화 중엔 버튼이 **■ 저장**으로 바뀜
 - **버리기**: 실수한 시연 삭제 (`d`) · **새 배치**: 블럭 위치 새로 (`n`)
+- **단위: 블럭 4개 / 블럭 1개** (`--mode full|block`으로 시작 시 지정 가능)
+  - 블럭 4개: 에피소드 하나에 4개 모두 정리 (약 30초)
+  - 블럭 1개: 에피소드 하나에 블럭 1개 (약 8초). 대상 = 아직 안 넣은 블럭 중 순서상 첫 번째(빨→노→파→초). 4개 다 넣으면 새 배치
+- **자동 저장(넣고 홈 복귀)**: 대상 블럭(들)이 상자에 들어가고 팔이 홈 자세로 돌아와 0.5초 유지되면 저장 → 매 에피소드가 홈에서 시작해 홈에서 끝남
 - 옵션: 카운트다운 켬/끔, **저장 후 자동 새 배치** (연속 수집용)
+- 창을 닫거나 `q`로 끝내면 진행 중이던 녹화는 **저장하지 않음** (미완성 데이터 방지)
 - 데이터셋 개수·총 시간, 최근 에피소드(길이, 성공 n/4) 표시
 - 화면 오른쪽 위 배지: `시작 3…` → `● REC 12.3s` → `ALL DONE`(4개 다 넣음)
 
 권장 수집 흐름: 녹화 시작 → 리더로 4개 정리 → ALL DONE 보이면 저장 → (자동 새 배치) → 반복. 50개 이상 권장.
+
+### 커버리지 탭 (패널 → "커버리지")
+블럭 영역(로봇 왼쪽 15 × 15 cm)을 1.5 cm 칸으로 나눠, 지금까지 녹화한 에피소드의 **블럭 시작 위치** 개수를 히트맵으로 보여준다
+(블럭 1개 모드는 대상 블럭만 셈). 회색 칸 = 팔이 닿지 않거나 상자에 가까워 블럭을 놓지 않는 곳.
+- 빈 칸 수, 색별 개수·빈 칸, **회전 분포**(0–90°, 큐브 대칭)
+- 색 줄을 누르면 그 색만 보기
+- **화면 겹치기**: 상단 RGB 화면 위에 칸을 겹쳐 표시 (빨강 = 아직 없음)
+- **빈 곳 우선**: 새 배치 때 후보 40개 중 덜 모인 칸·회전에 블럭이 놓이는 배치를 고름
+  (시험: 88칸을 다 채우는 데 무작위는 60배치 후에도 6칸 남음, 빈 곳 우선은 40배치에 0칸)
+- 에피소드 attrs의 `block_init`(시작 시점 블럭 x, y, yaw)로 계산하므로, 이 기능 이전 녹화는 집계에서 빠짐
 
 ### 녹화 확인 (dataset_viewer.py)
 ```bash
@@ -150,7 +167,8 @@ episode_XXXX.hdf5
   /observations/images/<cam>  (T, H, W, 3) uint8, gzip      (top, wrist)
   /observations/images/top_depth (T, H, W) uint16 mm, gzip  (0 = 무효, 범위 0.1–1.5 m)
   /action                     (T, 6) float32
-  attrs: sim, seed, success, success_mask, colors, fps, cameras, source(scripted_expert|leader_teleop)
+  attrs: sim, seed, success, success_mask, colors, fps, cameras, source(scripted_expert|leader_teleop),
+         mode(full|block), target_color(block 모드), block_init(4×4: x, y, 0, yaw — 시작 시점, COLOR_NAMES 순)
 ```
 에피소드 하나 = 블럭 4개 전부 정리 (자동 시연 기준 약 25–33초, 760–990 스텝).
 실패 에피소드는 기본으로 버림 (`--keep-failed`로 보존).
@@ -175,6 +193,8 @@ teleop 루프: 물리+녹화 렌더 약 17 ms + UI 약 16 ms (UI는 15 Hz로 갱
 - [x] 리더 팔(OMX-L)로 시뮬 팔로워 조종 → 사람 시연 수집 (가짜 리더로 검증, 실제 리더 연결 시험 필요)
 - [x] 3화면 UI + 수동 조작 패널 + 리더 캘리브레이션 탭
 - [x] 녹화 탭(카운트다운·저장·버리기·자동 새 배치) + 녹화 확인 도구
+- [x] 블럭 1개 단위 녹화 + 자동 저장(넣고 홈 복귀) + 커버리지 히트맵·빈 곳 우선 배치
+  (가짜 리더 시험: 4개 모드 1에피소드 4/4, 1개 모드 4에피소드 모두 성공)
 - [ ] 실제 리더 연결: 캘리브레이션 탭으로 영점·그리퍼 보정
 - [ ] 실제 로봇 단계: 카메라 캘리브레이션 탭, 실제 카메라·관절 입력 연결
 - [ ] LeRobot 데이터셋 변환 + ACT 학습

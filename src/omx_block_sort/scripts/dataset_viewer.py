@@ -18,7 +18,7 @@ import numpy as np
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
 from omx_block_sort.dataset import list_episodes, move_to_trash  # noqa: E402
-from omx_block_sort.ui import H, W, Canvas, depth_to_color, font  # noqa: E402,F401
+from omx_block_sort.ui import H, W, Canvas, depth_to_color, font, window_closed  # noqa: E402,F401
 
 WIN = 'Block Sort - Dataset Viewer'
 NAMES = ['j1 베이스', 'j2 어깨', 'j3 팔꿈치', 'j4 손목상하', 'j5 손목회전', '그리퍼']
@@ -107,8 +107,12 @@ def render(ep, t, idx, n_eps, playing, speed, confirm_del):
     a = ep.attrs
     mask = np.asarray(a.get('success_mask', []))
     name = os.path.basename(ep.path)
+    tgt = str(a.get('target_color', '')) if str(a.get('mode', 'full')) == 'block' else ''
+    unit = f'블럭 1개({tgt})' if tgt else '블럭 4개'
+    ok = (f'{int(mask[["red", "yellow", "blue", "green"].index(tgt)])}/1' if tgt and len(mask)
+          else f'{int(mask.sum())}/{len(mask)}')
     bar.text(f'{name}   ({idx + 1}/{n_eps})   {ep.T} 프레임 · {ep.T / ep.fps:.1f}초 · seed {a.get("seed", "?")} · '
-             f'{a.get("source", "?")} · 성공 {int(mask.sum())}/{len(mask)}', 10, 6, 13, bold=True)
+             f'{a.get("source", "?")} · {unit} · 성공 {ok}', 10, 6, 13, bold=True)
     bar.text(f'{"▶ 재생" if playing else "❚❚ 정지"}  x{speed}   {t / ep.fps:5.1f}s / {ep.T / ep.fps:.1f}s   '
              f'frame {t}', 10, 28, 12, (90, 90, 90))
     tl_x0, tl_x1, tl_y = 10, 2 * W - 10, 54
@@ -154,7 +158,7 @@ def main():
         cv2.imshow(WIN, img)
         wait = max(1, int(1000 / ep.fps - (time.time() - t0) * 1000))
         k = cv2.waitKeyEx(wait)
-        if cv2.getWindowProperty(WIN, cv2.WND_PROP_VISIBLE) < 1:
+        if window_closed(WIN):
             break
         kc = k & 0xFF if k != -1 else -1
         if kc != ord('x') and k != -1:

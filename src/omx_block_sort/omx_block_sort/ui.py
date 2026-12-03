@@ -107,10 +107,20 @@ def _label(img, title, sub=None):
     return c.array()
 
 
-def camera_tiles(env, images=None):
+def window_closed(name):
+    """창 닫기 버튼으로 닫혔는지 (Qt 백엔드는 닫힌 창 조회 시 예외를 던짐)."""
+    try:
+        return cv2.getWindowProperty(name, cv2.WND_PROP_VISIBLE) < 1
+    except cv2.error:
+        return True
+
+
+def camera_tiles(env, images=None, top_overlay=None):
     """상단 RGB, 상단 깊이, 손목 — images(env.observe()['images'])가 있으면 재사용."""
     images = images or {}
     top = _fit(images['top']) if 'top' in images else env.render('top', W, H)
+    if top_overlay is not None:
+        top = top_overlay(top.copy())
     depth_mm = _fit(images['top_depth']) if 'top_depth' in images else env.render_depth('top', W, H)
     wrist = _fit(images['wrist']) if 'wrist' in images else env.render('wrist', W, H)
     valid = depth_mm[depth_mm > 0]
@@ -147,9 +157,9 @@ def status_panel(env, header, action, hints, badge=None):
     return c.array()
 
 
-def compose(env, header, action, hints, panel, badge=None, images=None):
-    """panel: 오른쪽 아래 칸 (W×H RGB). 반환값은 cv2.imshow용 BGR."""
-    top, depth, wrist = camera_tiles(env, images)
+def compose(env, header, action, hints, panel, badge=None, images=None, top_overlay=None):
+    """panel: 오른쪽 아래 칸 (W×H RGB). top_overlay: 상단 RGB에 덧그릴 함수. 반환값은 BGR."""
+    top, depth, wrist = camera_tiles(env, images, top_overlay)
     grid = np.vstack([np.hstack([top, depth]), np.hstack([wrist, panel])])
     frame = np.vstack([grid, status_panel(env, header, action, hints, badge)])
     return cv2.cvtColor(frame, cv2.COLOR_RGB2BGR)

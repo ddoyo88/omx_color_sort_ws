@@ -21,7 +21,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'
 from omx_block_sort import scene as S  # noqa: E402
 from omx_block_sort.env import BlockSortEnv  # noqa: E402
 from omx_block_sort.expert import ScriptedExpert  # noqa: E402
-from omx_block_sort.ui import compose, info_panel  # noqa: E402
+from omx_block_sort.ui import compose, info_panel, window_closed  # noqa: E402
 
 WIN = 'Block Sort - Cameras'
 HINTS = 'space 일시정지   n 다음 에피소드   s 스냅샷   q 종료'
@@ -70,7 +70,7 @@ def main():
             cv2.imshow(WIN, frame)
             wait = max(1, int(1000 * (1.0 / S.CTRL_HZ - (time.time() - t0))))
             k = cv2.waitKey(wait) & 0xFF
-            if k in (ord('q'), 27) or cv2.getWindowProperty(WIN, cv2.WND_PROP_VISIBLE) < 1:
+            if k in (ord('q'), 27) or window_closed(WIN):
                 quit_ = True
                 break
             if k == ord(' '):

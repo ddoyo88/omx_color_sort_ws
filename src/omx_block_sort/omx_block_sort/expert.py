@@ -20,13 +20,15 @@ def _minjerk(n):
 
 
 class ScriptedExpert:
-    def __init__(self, env, order=None, speed=1.0, noise=0.0, rng=None):
+    def __init__(self, env, order=None, speed=1.0, noise=0.0, rng=None, home_between=False):
         self.env = env
         self.ik = IK(env.model)
         self.order = list(order or S.COLOR_NAMES)
         self.speed = speed
         self.noise = noise            # 목표 위치 노이즈(m) — 데이터 다양성
         self.rng = rng or np.random.default_rng()
+        self.home_between = home_between  # True: 블럭마다 홈으로 복귀 (블럭 1개 단위 에피소드용)
+        self.current = None               # 지금 다루는 블럭 색 (None = 마지막 홈 복귀)
 
     def _n(self, sec):
         return max(2, int(round(sec * S.CTRL_HZ / self.speed)))
@@ -67,6 +69,7 @@ class ScriptedExpert:
         q = S.HOME_Q[:5].copy()
         go, gc = S.GRIPPER_OPEN, GRIP_CLOSE_CMD
         for color in self.order:
+            self.current = color
             p, byaw = env.block_pose(color)
             p = p + np.append(self.rng.normal(0, self.noise, 2), 0)
             theta = np.arctan2(p[1], p[0])
@@ -98,5 +101,13 @@ class ScriptedExpert:
             yield from self._grip(q, gc, go, 0.4)
             yield from self._cart_move(bin_rel, bin_above, byaw2, q, go, 0.5)
             q = q_bin
+            if self.home_between:
+                yield from self._joint_move(q, S.HOME_Q[:5], go, 1.4)
+                yield from self._hold(S.HOME_Q, 0.3)
+                q = S.HOME_Q[:5].copy()
+        if self.home_between:
+            self.current = None
+            return
+        self.current = None
         yield from self._joint_move(q, S.HOME_Q[:5], go, 1.4)
         yield from self._hold(S.HOME_Q, 0.3)

@@ -7,7 +7,8 @@ episode_XXXX.hdf5
   /observations/images/top_depth (T, H, W) uint16 mm
   /observations/images/wrist     (T, H, W, 3) uint8
   /action                        (T, 6) float32  관절 목표 (리더 명령)
-  attrs: sim, seed, success, success_mask, colors, fps, cameras, source
+  attrs: sim, seed, success, success_mask, colors, fps, cameras, source,
+         mode(full|block), target_color(block 모드), block_init (4, 4: x, y, z=0, yaw, COLOR_NAMES 순)
 """
 import glob
 import os
@@ -48,15 +49,35 @@ def next_index(out):
     return 1 + max(idx, default=-1)
 
 
+def blocks_attr(blocks):
+    """[(color, x, y, yaw)] → (4, 4) 배열 [x, y, 0, yaw] (COLOR_NAMES 순)."""
+    d = {c: (x, y, yaw) for c, x, y, yaw in blocks}
+    return np.array([[d[c][0], d[c][1], 0.0, d[c][2]] for c in S.COLOR_NAMES], np.float32)
+
+
 def episode_info(path):
     try:
         with h5py.File(path, 'r') as f:
+            a = f.attrs
             T = f['action'].shape[0]
-            fps = int(f.attrs.get('fps', S.CTRL_HZ))
-            mask = np.asarray(f.attrs.get('success_mask', []))
+            fps = int(a.get('fps', S.CTRL_HZ))
+            mask = np.asarray(a.get('success_mask', []))
+            mode = str(a.get('mode', 'full'))
+            target = a.get('target_color')
+            target = str(target) if target is not None and str(target) else None
+            blocks = None
+            if 'block_init' in a:
+                b = np.asarray(a['block_init'])
+                blocks = [(c, float(b[k, 0]), float(b[k, 1]), float(b[k, 3]))
+                          for k, c in enumerate(S.COLOR_NAMES)]
+            if mode == 'block' and target in S.COLOR_NAMES:
+                ok = int(mask[S.COLOR_NAMES.index(target)]) if len(mask) else 0
+                n = 1
+            else:
+                ok, n = int(mask.sum()), len(mask)
             return {'name': os.path.basename(path)[:-5], 'path': path, 'T': T, 'sec': T / fps,
-                    'ok': int(mask.sum()), 'n': len(mask),
-                    'source': str(f.attrs.get('source', '?'))}
+                    'ok': ok, 'n': n, 'source': str(a.get('source', '?')), 'mode': mode,
+                    'target': target, 'blocks': blocks, 'seed': int(a.get('seed', -1))}
     except (OSError, KeyError):
         return None
 
@@ -74,7 +95,13 @@ def move_to_trash(path):
 
 
 class Recorder:
-    """녹화 상태: idle → (countdown) → recording → 저장/버림."""
+    """녹화 상태: idle → (countdown) → recording → 저장/버림.
+
+    mode 'full'  : 에피소드 = 블럭 4개 전부
+    mode 'block' : 에피소드 = 블럭 1개 (아직 안 넣은 블럭 중 순서상 첫 번째가 대상)
+    auto_save    : 대상 블럭(들)이 상자에 들어가고 팔이 홈 자세로 돌아오면 자동 저장
+    begin_hook() : 녹화 시작 순간 호출 → 에피소드 attrs(dict) (블럭 위치·대상 색 등)
+    """
 
     def __init__(self, out, source='leader_teleop'):
         self.out = out
@@ -83,6 +110,13 @@ class Recorder:
         self.countdown_sec = 3
         self.use_countdown = True
         self.auto_new_layout = True
+        self.mode = 'full'
+        self.auto_save = True
+        self.auto_save_hold = 0.5     # 완료 조건 유지 시간 (s)
+        self.begin_hook = None
+        self.meta = {}
+        self.want_save = False
+        self._done_ticks = 0
         self.buf = None
         self.cd_ticks = 0
         self.episodes = list_episodes(out)
@@ -107,13 +141,23 @@ class Recorder:
     def _begin(self):
         self.state = 'recording'
         self.buf = {'qpos': [], 'qvel': [], 'action': [], 'images': {}}
-        self.msg = '녹화 중'
+        self.meta = dict(self.begin_hook()) if self.begin_hook else {}
+        self.meta['mode'] = self.mode
+        self._done_ticks = 0
+        self.want_save = False
+        tgt = self.meta.get('target_color')
+        self.msg = f'녹화 중 — 대상: {tgt}' if (self.mode == 'block' and tgt) else '녹화 중'
 
     def countdown_left(self):
         return int(np.ceil(self.cd_ticks / S.CTRL_HZ)) if self.state == 'countdown' else 0
 
-    def tick(self, obs, cmd):
-        """매 제어 주기: env.step 전에 관측(obs)과 이번 명령(cmd)을 기록."""
+    def tick(self, obs, cmd, done=False):
+        """매 제어 주기: env.step 전에 관측(obs)과 이번 명령(cmd)을 기록.
+        done: 완료 조건(대상 블럭이 상자 안 + 팔 홈 자세). auto_save면 유지 시간 후 want_save."""
+        if self.state == 'recording' and self.auto_save:
+            self._done_ticks = self._done_ticks + 1 if done else 0
+            if self._done_ticks >= self.auto_save_hold * S.CTRL_HZ:
+                self.want_save = True
         if self.state == 'countdown':
             self.cd_ticks -= 1
             if self.cd_ticks <= 0:
@@ -136,18 +180,21 @@ class Recorder:
             return False
         os.makedirs(self.out, exist_ok=True)
         path = os.path.join(self.out, f'episode_{next_index(self.out):04d}.hdf5')
-        save_episode(path, self.buf, seed, mask, source=self.source)
+        attrs = {k: v for k, v in self.meta.items() if v is not None}
+        save_episode(path, self.buf, seed, mask, source=self.source, **attrs)
         info = episode_info(path)
         self.episodes.append(info)
-        self.state, self.buf = 'idle', None
-        self.msg = f'저장: {info["name"]} ({info["sec"]:.1f}s, 성공 {info["ok"]}/{info["n"]})'
+        self.state, self.buf, self.want_save = 'idle', None, False
+        self.last_saved = info
+        tgt = f' {info["target"]}' if info['mode'] == 'block' else ''
+        self.msg = f'저장: {info["name"]}{tgt} ({info["sec"]:.1f}s, 성공 {info["ok"]}/{info["n"]})'
         print(self.msg, path)
         return True
 
     def discard(self):
         if self.state != 'idle':
             self.msg = '녹화 버림' if self.state == 'recording' else '카운트다운 취소'
-        self.state, self.buf = 'idle', None
+        self.state, self.buf, self.want_save = 'idle', None, False
 
     def total_sec(self):
         return sum(e['sec'] for e in self.episodes)

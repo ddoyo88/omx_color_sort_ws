@@ -47,6 +47,7 @@ GRIPPER_JOINT = 'gripper_joint_1'
 GRIPPER_OPEN = 0.4          # 손가락 끝 간격 약 4.8cm (블럭 3.1cm). 크게 벌리면 상자 벽에 걸림
 GRIPPER_CLOSED = 0.0
 TOP_CAM_POS = (0.15, 0.0, 0.45)
+TOP_CAM_FOVY = 58
 DEPTH_CAMERAS = ('top',)       # 깊이도 함께 기록할 카메라
 DEPTH_RANGE = (0.1, 1.5)       # m, 범위 밖은 0 (RealSense처럼)
 HOME_Q = np.array([0.0, -0.6, 0.3, 1.2, 0.0, GRIPPER_OPEN])
@@ -156,7 +157,7 @@ def build_spec():
 
     # 카메라: 상부 RGB-D (RealSense D435급, 깊이 수직 FOV 58°) + 손목 + 관찰용
     wb.add_camera(name='top', pos=[TOP_CAM_POS[0], TOP_CAM_POS[1], TOP_CAM_POS[2]],
-                  xyaxes=[0, -1, 0, 1, 0, 0], fovy=58)
+                  xyaxes=[0, -1, 0, 1, 0, 0], fovy=TOP_CAM_FOVY)
     wb.add_geom(name='top_cam_body', type=mujoco.mjtGeom.mjGEOM_BOX,
                 size=[0.0125, 0.045, 0.0125], pos=[TOP_CAM_POS[0], TOP_CAM_POS[1], TOP_CAM_POS[2] + 0.013],
                 rgba=[0.15, 0.15, 0.15, 1], contype=0, conaffinity=0)

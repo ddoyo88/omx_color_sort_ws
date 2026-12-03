@@ -28,6 +28,7 @@ def main():
     ap.add_argument('--seed', type=int, default=1000)
     ap.add_argument('--topic', default='/leader/joint_trajectory')
     ap.add_argument('--hold', type=float, default=2.0, help='시작/끝 홈 자세 유지 시간 (s)')
+    ap.add_argument('--per-block', action='store_true', help='블럭마다 홈으로 복귀 (블럭 1개 단위 녹화 시험)')
     args = ap.parse_args()
 
     rclpy.init()
@@ -47,7 +48,7 @@ def main():
     def actions():
         for _ in range(int(args.hold * S.CTRL_HZ)):
             yield S.HOME_Q
-        for a in ScriptedExpert(env).actions():
+        for a in ScriptedExpert(env, home_between=args.per_block).actions():
             env.step(a)
             yield a
         for _ in range(int(args.hold * S.CTRL_HZ)):

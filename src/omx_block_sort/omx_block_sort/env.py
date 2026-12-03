@@ -34,11 +34,11 @@ class BlockSortEnv:
         d.qpos[self.state_qadr] = S.HOME_Q
         d.qpos[self.grip2_qadr] = -S.HOME_Q[5]
         d.ctrl[:] = S.HOME_Q
-        for c, xy in zip(S.COLOR_NAMES, self._sample_block_xy()):
+        xys, yaws = self._layout(self.rng)
+        for c, xy, yaw in zip(S.COLOR_NAMES, xys, yaws):
             a = self.block_qadr[c]
             d.qpos[a:a + 3] = [xy[0], xy[1], S.BLOCK_BODY_H / 2 + 0.001]
-            mujoco.mju_axisAngle2Quat(d.qpos[a + 3:a + 7], [0, 0, 1],
-                                      self.rng.uniform(-np.pi, np.pi))
+            mujoco.mju_axisAngle2Quat(d.qpos[a + 3:a + 7], [0, 0, 1], yaw)
         for _ in range(100):           # 안착
             mujoco.mj_step(m, d)
         self.t = 0
@@ -53,13 +53,42 @@ class BlockSortEnv:
             best = min(best, np.linalg.norm(np.maximum(d, 0)) + min(d.max(), 0))
         return best
 
-    def _sample_block_xy(self, min_dist=0.065, bin_margin=0.05):
+    def _layout(self, rng):
+        """블럭 배치 (xy 4개, yaw 4개). reset과 preview_layout이 같은 순서로 난수를 쓴다."""
+        xys = self._sample_block_xy(rng)
+        yaws = [rng.uniform(-np.pi, np.pi) for _ in S.COLOR_NAMES]
+        return xys, yaws
+
+    def preview_layout(self, seed):
+        """seed로 reset했을 때의 블럭 배치를 시뮬을 건드리지 않고 미리 계산 → [(color, x, y, yaw)]."""
+        xys, yaws = self._layout(np.random.default_rng(seed))
+        return [(c, xy[0], xy[1], yaw) for c, xy, yaw in zip(S.COLOR_NAMES, xys, yaws)]
+
+    def block_poses(self):
+        """현재 블럭 (color, x, y, yaw) 4개."""
+        out = []
+        for c in S.COLOR_NAMES:
+            p, yaw = self.block_pose(c)
+            out.append((c, float(p[0]), float(p[1]), float(yaw)))
+        return out
+
+    def near_home(self, tol=0.25):
+        q = self.data.qpos[self.state_qadr][:5]
+        return bool(np.abs(q - S.HOME_Q[:5]).max() < tol)
+
+    def valid_block_xy(self, p, bin_margin=0.05):
+        r = np.linalg.norm(p)
+        return (S.BLOCK_AREA_X[0] <= p[0] <= S.BLOCK_AREA_X[1] and S.BLOCK_AREA_Y[0] <= p[1] <= S.BLOCK_AREA_Y[1]
+                and S.BLOCK_AREA_RADIUS[0] <= r <= S.BLOCK_AREA_RADIUS[1]
+                and self._bin_clearance(p) >= bin_margin)
+
+    def _sample_block_xy(self, rng, min_dist=0.065, bin_margin=0.05):
         """왼쪽 블럭 영역에서 서로 min_dist 이상 떨어진 4점. 막히면 처음부터 다시."""
         while True:
             pts, tries = [], 0
             while len(pts) < len(S.COLOR_NAMES) and tries < 500:
                 tries += 1
-                p = np.array([self.rng.uniform(*S.BLOCK_AREA_X), self.rng.uniform(*S.BLOCK_AREA_Y)])
+                p = np.array([rng.uniform(*S.BLOCK_AREA_X), rng.uniform(*S.BLOCK_AREA_Y)])
                 r = np.linalg.norm(p)
                 if not (S.BLOCK_AREA_RADIUS[0] <= r <= S.BLOCK_AREA_RADIUS[1]):
                     continue
