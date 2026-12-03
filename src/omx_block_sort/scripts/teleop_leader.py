@@ -173,9 +173,12 @@ def main():
         cmd = env.data.qpos[env.state_qadr].copy()
         panel.target = cmd.copy() if panel.mode == 'manual' else None
 
-    def save_rec():
+    def save_rec(manual=False):
+        """manual=True: 사람이 누른 저장 (2초 미만 버림, 실패 시 한 번 더 확인)."""
         nonlocal saved_total
-        if recorder.save(seed, env.success_mask()):
+        mask = env.success_mask()
+        ok = (recorder.manual_save(seed, mask) == 'saved') if manual else recorder.save(seed, mask)
+        if ok:
             saved_total += 1
             info = recorder.last_saved
             if info.get('blocks'):
@@ -222,7 +225,7 @@ def main():
         while panel.requests:
             req = panel.requests.pop(0)
             if req == 'save':
-                save_rec()
+                save_rec(manual=True)
             elif req == 'new_layout':
                 if recorder.state != 'idle':
                     recorder.discard()
@@ -244,11 +247,11 @@ def main():
                 header += f'   녹화 {recorder.n_frames / S.CTRL_HZ:4.1f}s'
             header += f'   loop {loop_ms:4.1f}ms'
             tgt = recorder.meta.get('target_color') if recorder.recording else None
-            if recorder.recording and recorder.mode == 'block' and tgt:
-                kr = {'red': '빨강', 'yellow': '노랑', 'blue': '파랑', 'green': '초록'}[tgt]
-                badge = (f'● REC {kr} {recorder.n_frames / S.CTRL_HZ:3.0f}s', (220, 40, 40))
+            kr = {'red': '빨강', 'yellow': '노랑', 'blue': '파랑', 'green': '초록'}.get(tgt, '')
+            if recorder.confirm_pending:
+                badge = ('한 번 더 = 저장', (230, 130, 0))
             elif recorder.recording:
-                badge = (f'● REC {recorder.n_frames / S.CTRL_HZ:4.1f}s', (220, 40, 40))
+                badge = (f'● REC {kr} {recorder.n_frames / S.CTRL_HZ:4.1f}s'.replace('  ', ' '), (220, 40, 40))
             elif recorder.state == 'countdown':
                 badge = (f'시작 {recorder.countdown_left()}…', (230, 130, 0))
             elif env.success_mask().all():
@@ -277,12 +280,14 @@ def main():
                 if recorder.state == 'idle':
                     recorder.start()
                 else:
-                    save_rec()
+                    save_rec(manual=True)
             elif k == ord('d'):
                 recorder.discard()
             elif k == ord('n'):
-                # 녹화 중이면 저장 (자동 새 배치가 켜져 있으면 save_rec가 이미 배치를 바꿈)
-                if not (recorder.recording and save_rec() and recorder.auto_new_layout):
+                # 녹화 중이면 성공한 경우만 저장, 아니면 버리고 새 배치
+                # (자동 새 배치가 켜져 있으면 save_rec가 이미 배치를 바꿈)
+                if not (recorder.recording and recorder.target_ok(env.success_mask())
+                        and save_rec(manual=True) and recorder.auto_new_layout):
                     recorder.discard()
                     new_layout()
             elif k == ord('s'):

@@ -336,6 +336,9 @@ class ControlPanel:
             if b.name == 'rec_toggle':
                 b.label = {'idle': '● 녹화 시작', 'countdown': '취소',
                            'recording': '■ 저장'}[r.state]
+                if r.confirm_pending:
+                    b.label = '■ 그래도 저장'
+
                 fill = (220, 40, 40) if r.state != 'idle' else (60, 60, 60)
                 c.rect(b.x0, b.y0, b.x1, b.y1, fill=fill, radius=5)
                 c.text(b.label, (b.x0 + b.x1) // 2, (b.y0 + b.y1) // 2, 16, (255, 255, 255),

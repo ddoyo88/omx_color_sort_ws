@@ -117,6 +117,10 @@ class Recorder:
         self.meta = {}
         self.want_save = False
         self._done_ticks = 0
+        self.min_sec = 2.0           # 이보다 짧은 녹화는 저장하지 않음
+        self.confirm_sec = 3.0       # 실패 에피소드 수동 저장 확인 대기 시간
+        self._confirm_until = 0.0
+        self.last_saved = None
         self.buf = None
         self.cd_ticks = 0
         self.episodes = list_episodes(out)
@@ -170,6 +174,37 @@ class Recorder:
                 b['images'].setdefault(c, []).append(img)
             b['action'].append(np.array(cmd, dtype=np.float32))
 
+    @property
+    def confirm_pending(self):
+        return self.state == 'recording' and time.time() < self._confirm_until
+
+    def target_ok(self, mask):
+        """대상 달성 여부: 블럭 1개 모드는 대상 블럭, 4개 모드는 전부."""
+        tgt = self.meta.get('target_color')
+        if self.mode == 'block' and tgt in S.COLOR_NAMES:
+            return bool(mask[S.COLOR_NAMES.index(tgt)])
+        return bool(np.all(mask))
+
+    def manual_save(self, seed, mask):
+        """사람이 누른 저장. 반환: saved | short | confirm | cancel | none
+        - 2초 미만 → 버림 (실수로 누른 녹화)
+        - 대상 블럭이 상자에 없으면 → 3초 안에 한 번 더 눌러야 저장"""
+        if self.state == 'countdown':
+            self.discard()
+            return 'cancel'
+        if self.state != 'recording':
+            return 'none'
+        if self.n_frames < self.min_sec * S.CTRL_HZ:
+            self.discard()
+            self.msg = f'{self.min_sec:g}초 미만 녹화는 저장하지 않음 (버림)'
+            return 'short'
+        if not self.target_ok(mask) and not self.confirm_pending:
+            self._confirm_until = time.time() + self.confirm_sec
+            self.msg = f'대상 블럭이 상자에 없음 — {self.confirm_sec:g}초 안에 한 번 더 누르면 저장'
+            return 'confirm'
+        self._confirm_until = 0.0
+        return 'saved' if self.save(seed, mask) else 'none'
+
     def save(self, seed, mask):
         """저장하면 True. 카운트다운 중이면 취소."""
         if self.state == 'countdown':
@@ -185,6 +220,7 @@ class Recorder:
         info = episode_info(path)
         self.episodes.append(info)
         self.state, self.buf, self.want_save = 'idle', None, False
+        self._confirm_until = 0.0
         self.last_saved = info
         tgt = f' {info["target"]}' if info['mode'] == 'block' else ''
         self.msg = f'저장: {info["name"]}{tgt} ({info["sec"]:.1f}s, 성공 {info["ok"]}/{info["n"]})'
