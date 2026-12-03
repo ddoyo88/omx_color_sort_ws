@@ -49,24 +49,26 @@ class BlockSortEnv:
         half = S.BIN_INNER / 2 + S.BIN_WALL
         best = np.inf
         for c in self.bin_xy.values():
-            yaw = np.arctan2(c[1], c[0])
-            R = np.array([[np.cos(yaw), np.sin(yaw)], [-np.sin(yaw), np.cos(yaw)]])
-            d = np.abs(R @ (p - c)) - half
+            d = np.abs(p - c) - half
             best = min(best, np.linalg.norm(np.maximum(d, 0)) + min(d.max(), 0))
         return best
 
-    def _sample_block_xy(self, r=S.BLOCK_AREA_RADIUS, ang=S.BLOCK_AREA_ANGLE, min_dist=0.07,
-                         bin_margin=0.05):
-        pts = []
-        while len(pts) < len(S.COLOR_NAMES):
-            rr = self.rng.uniform(*r)
-            aa = np.deg2rad(self.rng.uniform(-ang, ang))
-            p = np.array([rr * np.cos(aa), rr * np.sin(aa)])
-            if self._bin_clearance(p) < bin_margin:     # 벌린 손가락이 상자 벽에 걸리지 않게
-                continue
-            if all(np.linalg.norm(p - q) > min_dist for q in pts):
-                pts.append(p)
-        return pts
+    def _sample_block_xy(self, min_dist=0.065, bin_margin=0.05):
+        """왼쪽 블럭 영역에서 서로 min_dist 이상 떨어진 4점. 막히면 처음부터 다시."""
+        while True:
+            pts, tries = [], 0
+            while len(pts) < len(S.COLOR_NAMES) and tries < 500:
+                tries += 1
+                p = np.array([self.rng.uniform(*S.BLOCK_AREA_X), self.rng.uniform(*S.BLOCK_AREA_Y)])
+                r = np.linalg.norm(p)
+                if not (S.BLOCK_AREA_RADIUS[0] <= r <= S.BLOCK_AREA_RADIUS[1]):
+                    continue
+                if self._bin_clearance(p) < bin_margin:     # 벌린 손가락이 상자 벽에 걸리지 않게
+                    continue
+                if all(np.linalg.norm(p - q) > min_dist for q in pts):
+                    pts.append(p)
+            if len(pts) == len(S.COLOR_NAMES):
+                return pts
 
     def step(self, action):
         self.data.ctrl[:] = action
@@ -119,10 +121,7 @@ class BlockSortEnv:
 
     def block_in_bin(self, color):
         p, _ = self.block_pose(color)
-        c = self.bin_xy[color]
-        yaw = np.arctan2(c[1], c[0])
-        R = np.array([[np.cos(yaw), np.sin(yaw)], [-np.sin(yaw), np.cos(yaw)]])
-        local = R @ (p[:2] - c)
+        local = p[:2] - self.bin_xy[color]
         return bool(np.all(np.abs(local) < S.BIN_INNER / 2) and p[2] < S.BIN_HEIGHT)
 
     def success_mask(self):

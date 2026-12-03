@@ -16,10 +16,10 @@ MuJoCo 시뮬레이션에서 작업 배치·카메라·데이터 형식을 검�
 |---|---|
 | 로봇 | ROBOTIS OMX-F MJCF (`~/omx_ws` 원본, 수정 없이 `MjSpec`으로 로드) |
 | 블럭 | 듀플로 2×2형: 3.1 × 3.1 cm, 몸체 1.9 cm + 돌기 4개(5 mm) = 높이 2.4 cm, 12 g |
-| 상자 | 색별 4개, 안쪽 12.4 × 12.4 cm, 높이 4 cm (**실물 미정 → 블럭 한 변의 4배로 가정**), 로봇 기준 반경 22 cm, ±72°·±126° |
-| 블럭 배치 | 로봇 정면 ±38°, 반경 13–24 cm, 무작위 위치·회전 |
+| 상자 | 색별 4개, 바깥 7 × 7 cm, 높이 3 cm (벽 4 mm → 안쪽 6.2 cm). **로봇 오른쪽 공간에 2×2** (간격 1 cm): 로봇 쪽 줄 빨강·노랑, 바깥 줄 파랑·초록 |
+| 블럭 배치 | **로봇 왼쪽 공간** x 9–24 cm, y 5–20 cm (팔 도달 반경 12–26 cm), 무작위 위치·회전, 서로 6.5 cm 이상 |
 | 그리퍼 | 0 = 닫힘, 0.4 = 벌림(시연용, 간격 약 4.8 cm) |
-| 카메라 | `top` 상부 RGB-D (높이 68 cm, D435급 수직 FOV 58°, 깊이 uint16 mm), `wrist` 손목 RGB — 실제 장비와 같은 3화면 (`front`는 모델에만 있고 UI·데이터에는 안 씀) |
+| 카메라 | `top` 상부 RGB-D (높이 45 cm, D435급 수직 FOV 58°, 깊이 uint16 mm), `wrist` 손목 RGB — 실제 장비와 같은 3화면 (`front`는 모델에만 있고 UI·데이터에는 안 씀) |
 | 제어 | 30 Hz, 물리 600 Hz |
 
 ## 파일
@@ -39,7 +39,18 @@ scripts/
   view_sim.py        MuJoCo 뷰어만
   collect_demos.py   시연 수집 → HDF5
   replay_episode.py  HDF5 → mp4
+  make_box_net.py    상자 전개도 PDF 생성 (scene.py 치수 사용)
+docs/
+  box_net_A4_4boxes.pdf     전개도 A4 가로 1장에 4개 (한 조각 + 옆벽 2장)
+  box_net_cross_2pages.pdf  십자 전개도(한 조각 + 풀칠 날개), A4 2장
 ```
+
+## 실물 상자 만들기
+`docs/box_net_A4_4boxes.pdf`를 **실제 크기(100%, 페이지 맞춤 끄기)** 로 인쇄 → 색칠 → 실선 자르기 → 점선 접기 → 옆벽을 테이프로 붙이기.
+바닥 면에 적힌 70 mm를 자로 재서 인쇄 배율을 확인.
+7×7×3 cm 상자의 십자 전개도는 13×13 cm라 A4 한 장에 4개가 들어가지 않는다(면 넓이만 인쇄 영역의 93%).
+그래서 1장 버전은 [뒷벽–바닥–앞벽] 한 조각 + 옆벽 2장으로 나눴고, 한 조각 십자형은 2장 버전을 쓴다.
+치수를 바꾸면 `scene.py`의 `BIN_OUTER`, `BIN_HEIGHT` 수정 후 `scripts/make_box_net.py` 다시 실행.
 
 ## 실행
 ```bash
@@ -50,7 +61,7 @@ $PY scripts/sim_ui.py                                # 3D 뷰어 + 카메라 UI 
 $PY scripts/collect_demos.py --episodes 50           # → ~/omx_logan_ws/datasets/block_sort_sim
 $PY scripts/replay_episode.py ~/omx_logan_ws/datasets/block_sort_sim/episode_0000.hdf5
 ```
-venv 처음 만들 때: `python3 -m venv ~/omx_logan_ws/.venv && ~/omx_logan_ws/.venv/bin/pip install mujoco h5py imageio imageio-ffmpeg opencv-python`
+venv 처음 만들 때: `python3 -m venv ~/omx_logan_ws/.venv && ~/omx_logan_ws/.venv/bin/pip install mujoco h5py imageio imageio-ffmpeg opencv-python pyyaml reportlab fonttools`
 (UI 창이 필요하므로 `opencv-python-headless`가 아닌 `opencv-python`)
 
 ## 리더로 직접 시연하기 (teleop)
@@ -90,6 +101,7 @@ cd ~/omx_logan_ws/src/omx_block_sort
 - 그리퍼: 캘리브레이션 전에는 리더값 그대로 0–1.0으로 클립, 캘리브레이션 후에는 트리거 범위 → 0.5–0
 - 리더 없이 시험: `scripts/mock_leader.py --seed 1000` (터미널 1 대신) + `teleop_leader.py --seed 1000`
 - venv에서 rclpy 사용: ROS를 source하면 됨 (venv에 `pyyaml` 설치 필요)
+- 3D 뷰어 Key 슬라이더용 키프레임 `home`, `zero` (키프레임이 1개뿐이면 뷰어에서 Save/Load key 시 오류로 종료될 수 있어 2개로 둠)
 
 ## 캘리브레이션이 필요한가?
 | 항목 | 시뮬(지금) | 실제 로봇 | 비고 |
@@ -118,6 +130,7 @@ episode_XXXX.hdf5
 ## 검증 결과
 - 스크립트 전문가 (작은 상자 7 cm): 10/10 에피소드, 블럭 40/40 성공
 - 스크립트 전문가 (상자 12.4 cm + 깊이 카메라): 8/8 에피소드, 블럭 32/32 성공
+- 배치 변경 (상자 7×7×3 cm 2×2 오른쪽, 블럭 왼쪽): 40/40 에피소드, 블럭 160/160 성공
 - 상자를 키운 뒤 일부 배치에서 벌린 손가락이 상자 벽에 걸림 → 그리퍼 벌림 0.6→0.4, 블럭을 상자에서 5 cm 이상 떨어뜨려 배치 → 40/40 에피소드, 블럭 160/160 성공
 - 가짜 리더 → ROS 토픽 → teleop 녹화: 실시간 962 스텝, 블럭 4/4 성공
 
@@ -130,7 +143,7 @@ teleop 루프: 물리+녹화 렌더 약 17 ms + UI 약 16 ms (UI는 15 Hz로 갱
 ## 다음 할 일
 - [x] 상단 깊이(RGB-D) 카메라
 - [x] 카메라 상태 UI
-- [ ] 상자 실물 치수 확정 후 반영 (`BIN_INNER`, `BIN_HEIGHT`)
+- [x] 상자 치수 7×7×3 cm 반영, 전개도 PDF
 - [x] 리더 팔(OMX-L)로 시뮬 팔로워 조종 → 사람 시연 수집 (가짜 리더로 검증, 실제 리더 연결 시험 필요)
 - [x] 3화면 UI + 수동 조작 패널 + 리더 캘리브레이션 탭
 - [ ] 실제 리더 연결: 캘리브레이션 탭으로 영점·그리퍼 보정

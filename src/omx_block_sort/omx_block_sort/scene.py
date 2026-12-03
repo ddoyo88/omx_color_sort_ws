@@ -24,15 +24,21 @@ STUD_RADIUS = 0.0047
 STUD_PITCH = 0.016          # 돌기 중심 간격
 BLOCK_BODY_H = BLOCK_HEIGHT - STUD_HEIGHT
 BLOCK_MASS = 0.012          # kg
-# 상자: 실물 미정 → 블럭 한 변의 약 4배로 가정 (확정되면 여기만 수정)
-BIN_INNER = 4 * BLOCK_SIZE  # 안쪽 한 변 12.4cm
+# 상자: 바깥 7 x 7 cm, 높이 3 cm (벽 4mm → 안쪽 6.2cm)
+BIN_OUTER = 0.07
 BIN_WALL = 0.004
-BIN_HEIGHT = 0.04
-# 상자 위치: 로봇 기준 반경/각도 (deg). 블럭 작업 영역은 정면 ±38°.
-BIN_RADIUS = 0.22
-BIN_ANGLES_DEG = (72, 126, -72, -126)
-BLOCK_AREA_ANGLE = 38       # 블럭 배치 각도 범위 ±deg
-BLOCK_AREA_RADIUS = (0.13, 0.24)
+BIN_INNER = BIN_OUTER - 2 * BIN_WALL
+BIN_HEIGHT = 0.03
+# 배치 (로봇 정면 = +x, 왼쪽 = +y): 왼쪽 공간에 블럭, 오른쪽 공간에 상자 2x2
+BIN_GAP = 0.01              # 상자 사이 간격
+BIN_GRID_CENTER = (0.165, -0.125)   # 2x2 묶음 중심 (x, y)
+BIN_GRID = {                # 색: (행, 열) — 행 0 = 로봇 쪽, 열 0 = 가운데 쪽
+    'red': (0, 0), 'yellow': (0, 1),
+    'blue': (1, 0), 'green': (1, 1),
+}
+BLOCK_AREA_X = (0.09, 0.24)  # 블럭 배치 영역 (왼쪽 공간)
+BLOCK_AREA_Y = (0.05, 0.20)
+BLOCK_AREA_RADIUS = (0.12, 0.26)   # 팔이 닿는 범위
 
 CTRL_HZ = 30
 SUBSTEPS = 20               # timestep = 1/(30*20) s
@@ -40,7 +46,7 @@ ARM_JOINTS = ('joint1', 'joint2', 'joint3', 'joint4', 'joint5')
 GRIPPER_JOINT = 'gripper_joint_1'
 GRIPPER_OPEN = 0.4          # 손가락 끝 간격 약 4.8cm (블럭 3.1cm). 크게 벌리면 상자 벽에 걸림
 GRIPPER_CLOSED = 0.0
-TOP_CAM_POS = (0.05, 0.0, 0.68)
+TOP_CAM_POS = (0.15, 0.0, 0.45)
 DEPTH_CAMERAS = ('top',)       # 깊이도 함께 기록할 카메라
 DEPTH_RANGE = (0.1, 1.5)       # m, 범위 밖은 0 (RealSense처럼)
 HOME_Q = np.array([0.0, -0.6, 0.3, 1.2, 0.0, GRIPPER_OPEN])
@@ -65,8 +71,14 @@ def omx_xml_path():
 
 
 def bin_positions():
-    a = np.deg2rad(BIN_ANGLES_DEG)
-    return np.stack([BIN_RADIUS * np.cos(a), BIN_RADIUS * np.sin(a)], axis=1)
+    """COLOR_NAMES 순서의 상자 중심 (N, 2). 상자는 축 정렬(회전 0)."""
+    pitch = BIN_OUTER + BIN_GAP
+    cx, cy = BIN_GRID_CENTER
+    out = []
+    for c in COLOR_NAMES:
+        r, k = BIN_GRID[c]
+        out.append([cx + (r - 0.5) * pitch, cy - (k - 0.5) * pitch])
+    return np.array(out)
 
 
 @dataclass
@@ -119,10 +131,7 @@ def build_spec():
     # 상자 (바닥 + 벽 4개, 정적)
     h, t, s = BIN_HEIGHT, BIN_WALL, BIN_INNER / 2
     for (name, rgba), xy in zip(COLORS.items(), bin_positions()):
-        yaw = np.arctan2(xy[1], xy[0])
-        q = np.zeros(4)
-        mujoco.mju_axisAngle2Quat(q, [0, 0, 1], yaw)
-        b = wb.add_body(name=f'bin_{name}', pos=[xy[0], xy[1], 0], quat=q)
+        b = wb.add_body(name=f'bin_{name}', pos=[xy[0], xy[1], 0])
         light = [0.5 + 0.5 * c for c in rgba[:3]] + [1]
         b.add_geom(name=f'bin_{name}_floor', type=mujoco.mjtGeom.mjGEOM_BOX,
                    size=[s + t, s + t, 0.002], pos=[0, 0, 0.002], rgba=light)
@@ -131,6 +140,14 @@ def build_spec():
                 (0, s + t / 2, s, t / 2), (0, -s - t / 2, s, t / 2)]):
             b.add_geom(name=f'bin_{name}_wall{i}', type=mujoco.mjtGeom.mjGEOM_BOX,
                        size=[sx, sy, h / 2], pos=[px, py, h / 2], rgba=rgba)
+
+    # 키프레임: 팔 7개 값만 지정(블럭은 기본 위치). 뷰어 Key 슬라이더가 0–0 범위면 오류 → 2개 이상 둔다
+    arm = lambda q: [*q[:5], q[5], -q[5]]  # noqa: E731
+    for k in list(spec.keys):
+        spec.delete(k)
+    spec.add_key(name='home', qpos=arm(HOME_Q), ctrl=list(HOME_Q))
+    spec.add_key(name='zero', qpos=arm([0, 0, 0, 0, 0, GRIPPER_OPEN]),
+                 ctrl=[0, 0, 0, 0, 0, GRIPPER_OPEN])
 
     # 그립 지점(손가락 사이) site — IK 타깃
     link5 = spec.body('link5')

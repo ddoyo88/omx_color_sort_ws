@@ -83,8 +83,11 @@ class Canvas:
         return np.asarray(self.im).copy()
 
 
-def depth_to_color(d, near=450, far=690):
-    """uint16 mm → RGB 컬러맵 (가까울수록 따뜻한 색, 0=검정)."""
+def depth_to_color(d, near=None, far=None):
+    """uint16 mm → RGB 컬러맵 (가까울수록 따뜻한 색, 0=검정). 기본 범위: 바닥 ~ 바닥-25cm."""
+    floor_mm = S.TOP_CAM_POS[2] * 1000
+    far = far or floor_mm + 5
+    near = near or floor_mm - 250
     x = np.clip((far - d.astype(np.float32)) / (far - near), 0, 1)
     c = cv2.applyColorMap((x * 255).astype(np.uint8), cv2.COLORMAP_TURBO)
     c[d == 0] = 0
