@@ -1,90 +1,164 @@
-"""카메라 상태 UI 공용 그리기 (sim_ui.py, teleop_leader.py에서 사용)."""
+"""카메라 상태 UI 공용 그리기 (sim_ui.py, teleop_leader.py).
+
+화면 구성 (실제 장비와 같은 카메라 3개 + 패널 1칸):
+  ┌ 상단 RGB ─────┬ 상단 깊이 ────┐
+  ├ 손목 RGB ─────┼ 조작/캘리브 패널┤
+  └ 상태 (관절·성공·키 안내) ─────┘
+내부는 RGB로 그리고 cv2.imshow 직전에 BGR로 바꾼다. 한글은 Pillow + Noto CJK.
+"""
+import os
+
 import cv2
 import numpy as np
+from PIL import Image, ImageDraw, ImageFont
 
 from . import scene as S
 
 W, H = 400, 300
-COLOR_BGR = {c: tuple(int(255 * v) for v in reversed(S.COLORS[c][:3])) for c in S.COLOR_NAMES}
+STATUS_H = 150
+COLOR_RGB = {c: tuple(int(255 * v) for v in S.COLORS[c][:3]) for c in S.COLOR_NAMES}
+
+_FONT_PATHS = [
+    ('/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc', 1),   # index 1 = KR
+    ('/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc', 1),
+]
+_fonts = {}
+
+
+def font(size, bold=False):
+    key = (size, bold)
+    if key not in _fonts:
+        f = None
+        for path, idx in (_FONT_PATHS[::-1] if bold else _FONT_PATHS):
+            if os.path.exists(path):
+                f = ImageFont.truetype(path, size, index=idx,
+                                       layout_engine=ImageFont.Layout.BASIC)
+                break
+        _fonts[key] = f or ImageFont.load_default()
+    return _fonts[key]
+
+
+_mask_cache = {}
+
+
+def _text_mask(s, size, bold, anchor):
+    """글자 모양(L 마스크)을 캐시 — 매 프레임 같은 글자를 다시 래스터화하지 않음."""
+    key = (s, size, bold, anchor)
+    m = _mask_cache.get(key)
+    if m is None:
+        f = font(size, bold)
+        l, t, r, b = f.getbbox(s, anchor=anchor)
+        if r <= l or b <= t:
+            m = (None, 0, 0)
+        else:
+            im = Image.new('L', (r - l, b - t), 0)
+            ImageDraw.Draw(im).text((-l, -t), s, font=f, fill=255, anchor=anchor)
+            m = (im, l, t)
+        if len(_mask_cache) > 5000:
+            _mask_cache.clear()
+        _mask_cache[key] = m
+    return m
+
+
+class Canvas:
+    """numpy RGB 이미지 위에 Pillow로 도형·한글 텍스트를 그린다."""
+
+    def __init__(self, img):
+        self.im = Image.fromarray(img)
+        self.d = ImageDraw.Draw(self.im)
+
+    def rect(self, x0, y0, x1, y1, fill=None, outline=None, width=1, radius=0):
+        if radius:
+            self.d.rounded_rectangle((x0, y0, x1, y1), radius, fill=fill, outline=outline, width=width)
+        else:
+            self.d.rectangle((x0, y0, x1, y1), fill=fill, outline=outline, width=width)
+
+    def text(self, s, x, y, size=13, color=(30, 30, 30), bold=False, anchor='la'):
+        mask, l, t = _text_mask(s, size, bold, anchor)
+        if mask is not None:
+            x0, y0 = int(x + l), int(y + t)
+            self.im.paste(tuple(color), (x0, y0, x0 + mask.width, y0 + mask.height), mask)
+
+    def array(self):
+        return np.asarray(self.im).copy()
 
 
 def depth_to_color(d, near=450, far=690):
-    """uint16 mm → BGR 컬러맵 (가까울수록 따뜻한 색, 0=검정)."""
+    """uint16 mm → RGB 컬러맵 (가까울수록 따뜻한 색, 0=검정)."""
     x = np.clip((far - d.astype(np.float32)) / (far - near), 0, 1)
     c = cv2.applyColorMap((x * 255).astype(np.uint8), cv2.COLORMAP_TURBO)
     c[d == 0] = 0
-    return c
-
-
-def label(img, text, sub=None):
-    cv2.rectangle(img, (0, 0), (img.shape[1], 22), (30, 30, 30), -1)
-    cv2.putText(img, text, (6, 16), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (255, 255, 255), 1, cv2.LINE_AA)
-    if sub:
-        cv2.putText(img, sub, (img.shape[1] - 8 - 7 * len(sub), 16), cv2.FONT_HERSHEY_SIMPLEX,
-                    0.42, (180, 220, 255), 1, cv2.LINE_AA)
-    return img
-
-
-def status_panel(env, header, action, hints, badge=None):
-    """header: 첫 줄 텍스트, badge: (text, BGR) 오른쪽 위 강조 표시 (예: REC)."""
-    p = np.full((150, 2 * W, 3), 245, np.uint8)
-    q = env.data.qpos[env.state_qadr]
-
-    def put(t, x, y, c=(30, 30, 30), s=0.5):
-        cv2.putText(p, t, (x, y), cv2.FONT_HERSHEY_SIMPLEX, s, c, 1, cv2.LINE_AA)
-
-    put(header, 10, 22)
-    if badge:
-        text, col = badge
-        cv2.rectangle(p, (2 * W - 150, 6), (2 * W - 8, 30), col, -1)
-        cv2.putText(p, text, (2 * W - 142, 24), cv2.FONT_HERSHEY_SIMPLEX, 0.55,
-                    (255, 255, 255), 1, cv2.LINE_AA)
-    for i, n in enumerate(['j1', 'j2', 'j3', 'j4', 'j5', 'grip']):
-        x = 10 + i * 130
-        put(n, x, 50, (90, 90, 90))
-        put(f'{q[i]:+.2f}', x + 34, 50)
-        put(f'cmd {action[i]:+.2f}', x, 70, (120, 120, 120), 0.42)
-        v = np.clip((q[i] + np.pi) / (2 * np.pi), 0, 1) if i < 5 else np.clip(q[i], 0, 1)
-        cv2.rectangle(p, (x, 78), (x + 110, 86), (210, 210, 210), -1)
-        cv2.rectangle(p, (x, 78), (x + int(110 * v), 86), (90, 140, 230), -1)
-    put('blocks in bin:', 10, 118, (90, 90, 90))
-    for i, (c, ok) in enumerate(zip(S.COLOR_NAMES, env.success_mask())):
-        x = 140 + i * 150
-        cv2.rectangle(p, (x, 104), (x + 18, 122), COLOR_BGR[c], -1)
-        put(f'{c} {"OK" if ok else "-"}', x + 26, 118, (20, 150, 40) if ok else (90, 90, 90))
-    put(hints, 10, 142, (140, 140, 140), 0.42)
-    return p
+    return cv2.cvtColor(c, cv2.COLOR_BGR2RGB)
 
 
 def _fit(img):
     return img if img.shape[:2] == (H, W) else cv2.resize(img, (W, H), interpolation=cv2.INTER_NEAREST)
 
 
-_front_cache = {}
+def _label(img, title, sub=None):
+    c = Canvas(img)
+    c.rect(0, 0, W, 22, fill=(30, 30, 30))
+    c.text(title, 6, 11, 13, (255, 255, 255), anchor='lm')
+    if sub:
+        c.text(sub, W - 6, 11, 12, (180, 220, 255), anchor='rm')
+    return c.array()
 
 
-def camera_grid(env, images=None, front_every=3):
-    """images: env.observe()['images']를 넘기면 다시 렌더하지 않고 재사용 (실시간 유지)."""
+def camera_tiles(env, images=None):
+    """상단 RGB, 상단 깊이, 손목 — images(env.observe()['images'])가 있으면 재사용."""
     images = images or {}
     top = _fit(images['top']) if 'top' in images else env.render('top', W, H)
     depth_mm = _fit(images['top_depth']) if 'top_depth' in images else env.render_depth('top', W, H)
     wrist = _fit(images['wrist']) if 'wrist' in images else env.render('wrist', W, H)
-    top = cv2.cvtColor(top, cv2.COLOR_RGB2BGR)
-    wrist = cv2.cvtColor(wrist, cv2.COLOR_RGB2BGR)
-    depth = depth_to_color(depth_mm)
-    # 관찰용 front는 학습에 안 쓰므로 몇 프레임마다만 렌더
-    n = _front_cache.get('n', 0)
-    if n % front_every == 0 or 'img' not in _front_cache:
-        _front_cache['img'] = cv2.cvtColor(env.render('front', W, H), cv2.COLOR_RGB2BGR)
-    _front_cache['n'] = n + 1
-    front = _front_cache['img'].copy()
     valid = depth_mm[depth_mm > 0]
-    dsub = f'{valid.min()}-{valid.max()} mm' if valid.size else 'no data'
-    return np.vstack([
-        np.hstack([label(top, 'top RGB (D435-like)'), label(depth, 'top depth', dsub)]),
-        np.hstack([label(wrist, 'wrist'), label(front, 'front (viewer only)')]),
-    ])
+    dsub = f'{valid.min()}–{valid.max()} mm' if valid.size else 'no data'
+    return (_label(top, '상단 RGB (D435급)'),
+            _label(depth_to_color(depth_mm), '상단 깊이', dsub),
+            _label(wrist, '손목 카메라'))
 
 
-def compose(env, header, action, hints, badge=None, images=None):
-    return np.vstack([camera_grid(env, images), status_panel(env, header, action, hints, badge)])
+def status_panel(env, header, action, hints, badge=None):
+    """header: 첫 줄, badge: (text, RGB) 오른쪽 위 강조 (예: REC)."""
+    c = Canvas(np.full((STATUS_H, 2 * W, 3), 245, np.uint8))
+    q = env.data.qpos[env.state_qadr]
+    c.text(header, 10, 8, 14)
+    if badge:
+        text, col = badge
+        c.rect(2 * W - 150, 6, 2 * W - 8, 32, fill=col, radius=4)
+        c.text(text, 2 * W - 79, 19, 15, (255, 255, 255), bold=True, anchor='mm')
+    for i, n in enumerate(['j1', 'j2', 'j3', 'j4', 'j5', 'grip']):
+        x = 10 + i * 130
+        c.text(n, x, 40, 13, (90, 90, 90))
+        c.text(f'{q[i]:+.2f}', x + 36, 40, 14)
+        c.text(f'cmd {action[i]:+.2f}', x, 60, 12, (120, 120, 120))
+        v = np.clip((q[i] + np.pi) / (2 * np.pi), 0, 1) if i < 5 else np.clip(q[i], 0, 1)
+        c.rect(x, 80, x + 110, 87, fill=(210, 210, 210))
+        c.rect(x, 80, x + int(110 * v), 87, fill=(230, 140, 90))
+    c.text('상자에 넣은 블럭:', 10, 100, 13, (90, 90, 90))
+    for i, (col, ok) in enumerate(zip(S.COLOR_NAMES, env.success_mask())):
+        x = 140 + i * 150
+        c.rect(x, 100, x + 18, 118, fill=COLOR_RGB[col])
+        c.text(f'{col} {"OK" if ok else "-"}', x + 26, 100, 13,
+               (20, 150, 40) if ok else (90, 90, 90), bold=bool(ok))
+    c.text(hints, 10, 127, 12, (130, 130, 130))
+    return c.array()
+
+
+def compose(env, header, action, hints, panel, badge=None, images=None):
+    """panel: 오른쪽 아래 칸 (W×H RGB). 반환값은 cv2.imshow용 BGR."""
+    top, depth, wrist = camera_tiles(env, images)
+    grid = np.vstack([np.hstack([top, depth]), np.hstack([wrist, panel])])
+    frame = np.vstack([grid, status_panel(env, header, action, hints, badge)])
+    return cv2.cvtColor(frame, cv2.COLOR_RGB2BGR)
+
+
+PANEL_ORIGIN = (W, H)   # 창 좌표에서 패널 칸의 왼쪽 위
+
+
+def info_panel(lines, title='정보'):
+    c = Canvas(np.full((H, W, 3), 250, np.uint8))
+    c.rect(0, 0, W, 22, fill=(30, 30, 30))
+    c.text(title, 6, 11, 13, (255, 255, 255), anchor='lm')
+    for i, s in enumerate(lines):
+        c.text(s, 12, 36 + 22 * i, 13)
+    return c.array()

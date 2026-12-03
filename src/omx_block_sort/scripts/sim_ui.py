@@ -21,10 +21,10 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'
 from omx_block_sort import scene as S  # noqa: E402
 from omx_block_sort.env import BlockSortEnv  # noqa: E402
 from omx_block_sort.expert import ScriptedExpert  # noqa: E402
-from omx_block_sort.ui import compose  # noqa: E402
+from omx_block_sort.ui import compose, info_panel  # noqa: E402
 
 WIN = 'Block Sort - Cameras'
-HINTS = 'space: pause   n: next episode   s: snapshot   q: quit'
+HINTS = 'space 일시정지   n 다음 에피소드   s 스냅샷   q 종료'
 
 
 def main():
@@ -33,7 +33,7 @@ def main():
     ap.add_argument('--no-viewer', action='store_true')
     args = ap.parse_args()
 
-    env = BlockSortEnv(cameras=('top', 'wrist', 'front'))
+    env = BlockSortEnv(cameras=())   # UI가 필요한 카메라만 직접 렌더
     viewer = None if args.no_viewer else mujoco.viewer.launch_passive(env.model, env.data)
     cv2.namedWindow(WIN, cv2.WINDOW_AUTOSIZE)
     seed, quit_ = args.seed, False
@@ -62,9 +62,11 @@ def main():
                 viewer.sync()
             fps = 0.9 * fps + 0.1 / max(time.time() - t_last, 1e-6)
             t_last = time.time()
-            header = (f'SIM expert   seed {seed}   step {step}   t={step / S.CTRL_HZ:5.1f}s   '
-                      f'{fps:4.1f} fps   {"PAUSED" if paused else "running"}')
-            frame = compose(env, header, a, HINTS)
+            header = (f'[자동 시연]  seed {seed}   step {step}   t={step / S.CTRL_HZ:5.1f}s   '
+                      f'{fps:4.1f} fps   {"일시정지" if paused else "실행 중"}')
+            panel = info_panel(['스크립트 전문가(IK)가 자동으로 시연 중', '순서: 빨강 → 노랑 → 파랑 → 초록',
+                                '', '직접 조종 / 캘리브레이션:', '  scripts/teleop_leader.py'], '자동 시연')
+            frame = compose(env, header, a, HINTS, panel)
             cv2.imshow(WIN, frame)
             wait = max(1, int(1000 * (1.0 / S.CTRL_HZ - (time.time() - t0))))
             k = cv2.waitKey(wait) & 0xFF

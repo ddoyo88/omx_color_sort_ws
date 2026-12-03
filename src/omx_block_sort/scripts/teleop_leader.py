@@ -10,7 +10,9 @@
 리더 → /leader/joint_trajectory (6개: joint1-5, gripper_joint_1, 그리퍼 반전 적용된 팔로워 목표값)
 → 속도 제한 → 시뮬 팔로워 ctrl. 녹화 시 이 ctrl이 action으로 저장된다 (collect_demos.py와 같은 HDF5 형식).
 
+화면: 상단 RGB / 상단 깊이 / 손목 카메라 + 조작 패널(수동 조그, 리더 캘리브레이션)
 키 (카메라 창): r 녹화 시작/저장, d 녹화 버리기, n 새 배치(새 seed), space 일시정지, s 스냅샷, q 종료
+보정값: ~/omx_logan_ws/config/leader_calib.yaml (캘리브레이션 탭에서 생성, 시작 시 자동 로드)
 """
 import argparse
 import glob
@@ -34,11 +36,13 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'
 from collect_demos import save  # noqa: E402
 from omx_block_sort import scene as S  # noqa: E402
 from omx_block_sort.env import BlockSortEnv  # noqa: E402
-from omx_block_sort.ui import compose  # noqa: E402
+from omx_block_sort.calib import DEFAULT_PATH as CALIB_PATH, LeaderCalib  # noqa: E402
+from omx_block_sort.control_panel import ControlPanel  # noqa: E402
+from omx_block_sort.ui import PANEL_ORIGIN, compose  # noqa: E402
 
 JOINTS = (*S.ARM_JOINTS, S.GRIPPER_JOINT)
 WIN = 'Block Sort - Leader Teleop'
-HINTS = 'r: record/save   d: discard   n: new layout   space: pause   s: snapshot   q: quit'
+HINTS = 'r 녹화 시작/저장   d 녹화 버리기   n 새 배치   space 일시정지   s 스냅샷   q 종료   (패널 버튼은 마우스)'
 STALE_SEC = 0.5
 
 
@@ -89,8 +93,7 @@ def main():
                     help='JointState 토픽 사용 (예: /leader/joint_states, 그리퍼 부호 반전)')
     ap.add_argument('--seed', type=int, default=1000)
     ap.add_argument('--out', default=os.path.expanduser('~/omx_logan_ws/datasets/block_sort_teleop'))
-    ap.add_argument('--grip-scale', type=float, default=1.0, help='리더 그리퍼 → 시뮬 그리퍼 배율')
-    ap.add_argument('--grip-offset', type=float, default=0.0)
+    ap.add_argument('--calib', default=CALIB_PATH, help='리더 보정 파일 (없으면 보정 없이 사용)')
     ap.add_argument('--max-vel', type=float, default=2.0, help='관절 명령 최대 속도 rad/s (안전/동기화)')
     ap.add_argument('--no-viewer', action='store_true', help='MuJoCo 3D 창 끄기 (더 가벼움)')
     ap.add_argument('--ui-every', type=int, default=2, help='카메라 UI 갱신 주기 (틱)')
@@ -107,8 +110,21 @@ def main():
     viewer = None
     if not (args.no_viewer or args.headless):
         viewer = mujoco.viewer.launch_passive(env.model, env.data)
+    calib = LeaderCalib.load(args.calib)
+    panel = ControlPanel(env.model, calib, args.calib)
+    print(f'보정 파일: {args.calib} ({"로드" if os.path.exists(args.calib) else "없음 — 캘리브레이션 탭에서 생성"})')
+    state = {'cmd': S.HOME_Q.copy()}
+
+    def on_mouse(event, x, y, flags, _):
+        px, py = x - PANEL_ORIGIN[0], y - PANEL_ORIGIN[1]
+        if event == cv2.EVENT_LBUTTONDOWN and 0 <= px < PANEL_ORIGIN[0] and 0 <= py < PANEL_ORIGIN[1]:
+            panel.on_mouse(True, px, py, state['cmd'])
+        elif event == cv2.EVENT_LBUTTONUP:
+            panel.on_mouse(False, px, py, state['cmd'])
+
     if not args.headless:
         cv2.namedWindow(WIN, cv2.WINDOW_AUTOSIZE)
+        cv2.setMouseCallback(WIN, on_mouse)
 
     seed = args.seed
     obs = env.reset(seed)
@@ -141,11 +157,11 @@ def main():
         connected = leader is not None and (time.time() - stamp) < STALE_SEC
 
         if not paused:
-            if connected:
-                target = leader.copy()
-                target[5] = target[5] * args.grip_scale + args.grip_offset
-                target[5] = np.clip(target[5], 0.0, 1.0)
+            # 목표: 캘리브레이션 탭=기준 자세, 리더 모드=보정된 리더값, 수동 모드=패널 조그 목표
+            target = panel.desired(cmd, leader, connected)
+            if target is not None:
                 cmd = cmd + np.clip(target - cmd, -max_d, max_d)     # 속도 제한
+            state['cmd'] = cmd
             if rec:
                 buf['qpos'].append(obs['qpos'])
                 buf['qvel'].append(obs['qvel'])
@@ -176,19 +192,25 @@ def main():
             viewer.sync()
         if not args.headless:
             lag = time.time() - stamp if leader is not None else float('inf')
-            link = f'leader OK ({lag * 1000:.0f} ms)' if connected else (
-                'leader LOST' if leader is not None else 'waiting for leader...')
+            link = f'리더 연결 ({lag * 1000:.0f} ms)' if connected else (
+                '리더 끊김' if leader is not None else '리더 대기 중')
+            mode = {'leader': '리더', 'manual': '수동'}[panel.mode] if panel.tab == 'control' else '캘리브레이션'
             n_rec = len(buf['action']) if rec else 0
-            header = f'TELEOP  seed {seed}   {link}   saved {saved_total}'
+            header = f'[{mode}]  seed {seed}   {link}   저장 {saved_total}개'
             if rec:
-                header += f'   rec {n_rec / S.CTRL_HZ:4.1f}s'
-            badge = ('REC' if rec else ('ALL DONE' if env.success_mask().all() else None))
-            badge = (badge, (40, 40, 220) if rec else (40, 150, 40)) if badge else None
-            if not connected:
-                badge = ('NO LEADER', (60, 60, 60))
+                header += f'   녹화 {n_rec / S.CTRL_HZ:4.1f}s'
             header += f'   loop {loop_ms:4.1f}ms'
+            if rec:
+                badge = ('● REC', (220, 40, 40))
+            elif env.success_mask().all():
+                badge = ('ALL DONE', (40, 150, 40))
+            elif panel.mode == 'leader' and panel.tab == 'control' and not connected:
+                badge = ('NO LEADER', (90, 90, 90))
+            else:
+                badge = None
             if tick % args.ui_every == 0 or frame is None:   # UI는 15 Hz, 제어·녹화는 30 Hz
-                frame = compose(env, header, cmd, HINTS, badge, images=obs['images'])
+                frame = compose(env, header, cmd, HINTS, panel.draw(cmd, connected), badge,
+                                images=obs['images'])
                 cv2.imshow(WIN, frame)
             tick += 1
             loop_ms = 0.9 * loop_ms + 100 * (time.time() - t0)
@@ -212,6 +234,7 @@ def main():
                 seed += 1
                 obs = env.reset(seed)
                 cmd = env.data.qpos[env.state_qadr].copy()
+                panel.target = cmd.copy() if panel.mode == 'manual' else None
             elif k == ord('s'):
                 d = os.path.expanduser('~/omx_logan_ws/outputs/snapshots')
                 os.makedirs(d, exist_ok=True)

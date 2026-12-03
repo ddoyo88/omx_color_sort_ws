@@ -1,0 +1,261 @@
+"""조작 패널 (오른쪽 아래 칸): MoveIt처럼 로컬에서 로봇을 움직이는 버튼 + 리더 캘리브레이션.
+
+탭
+  조작        리더/수동 모드, 관절 ± (누르고 있으면 계속), 그리퍼 끝 X/Y/Z 이동, 홈·열기·닫기
+  캘리브레이션 ① 영점 캡처 ② 그리퍼 놓음 ③ 그리퍼 당김 → 저장
+패널은 '목표 자세(target)'만 바꾸고, 실제 명령은 teleop 루프가 속도 제한을 걸어 따라간다.
+"""
+from dataclasses import dataclass
+
+import numpy as np
+
+from . import scene as S
+from .calib import REF_POSE, LeaderCalib
+from .ik import IK
+from .ui import COLOR_RGB, H, W, Canvas  # noqa: F401
+
+ACCENT = (230, 120, 40)
+GRAY = (225, 225, 225)
+DARK = (40, 40, 40)
+JOINT_NAMES = ['j1 베이스', 'j2 어깨', 'j3 팔꿈치', 'j4 손목상하', 'j5 손목회전', '그리퍼']
+
+
+@dataclass
+class Button:
+    name: str
+    label: str
+    x0: int
+    y0: int
+    x1: int
+    y1: int
+    hold: bool = False      # 누르고 있는 동안 계속 동작
+
+    def hit(self, x, y):
+        return self.x0 <= x <= self.x1 and self.y0 <= y <= self.y1
+
+
+class ControlPanel:
+    def __init__(self, model, calib: LeaderCalib, calib_path):
+        self.ik = IK(model)
+        self.calib = calib
+        self.calib_path = calib_path
+        self.tab = 'control'
+        self.mode = 'leader'          # leader | manual
+        self.fine = False
+        self.pressed = None
+        self.target = None            # 수동 모드 목표 (6)
+        self.msg = ''
+        self._raw = None
+        self.buttons = {'control': self._layout_control(), 'calib': self._layout_calib()}
+        self.tabs = [Button('tab_control', '조작', 0, 0, 120, 26),
+                     Button('tab_calib', '캘리브레이션', 120, 0, 260, 26)]
+
+    # ---------------- layout ----------------
+    def _layout_control(self):
+        b = [Button('mode_leader', '리더 모드', 6, 32, 96, 58),
+             Button('mode_manual', '수동 모드', 100, 32, 190, 58),
+             Button('speed', '속도: 빠름', 300, 32, 394, 58)]
+        for i in range(6):
+            y = 66 + i * 29
+            b.append(Button(f'j{i}-', '−', 90, y, 116, y + 24, hold=True))
+            b.append(Button(f'j{i}+', '+', 164, y, 190, y + 24, hold=True))
+        cart = [('x+', 'X+ 앞'), ('x-', 'X− 뒤'), ('y+', 'Y+ 왼쪽'), ('y-', 'Y− 오른쪽'),
+                ('z+', 'Z+ 위'), ('z-', 'Z− 아래')]
+        for k, (n, lab) in enumerate(cart):
+            r, c = divmod(k, 2)
+            x = 204 + c * 96
+            y = 84 + r * 30
+            b.append(Button(f'c{n}', lab, x, y, x + 90, y + 25, hold=True))
+        b += [Button('home', '홈', 204, 180, 264, 206),
+              Button('open', '열기', 268, 180, 328, 206),
+              Button('close', '닫기', 332, 180, 394, 206),
+              Button('zero', '영점 자세', 204, 210, 298, 236),
+              Button('stop', '정지', 302, 210, 394, 236)]
+        return b
+
+    def _layout_calib(self):
+        return [Button('cap_zero', '① 영점 캡처', 6, 196, 130, 222),
+                Button('cap_rel', '② 그리퍼 놓음', 134, 196, 262, 222),
+                Button('cap_sq', '③ 그리퍼 당김', 266, 196, 394, 222),
+                Button('cal_save', '저장', 6, 228, 130, 254),
+                Button('cal_reset', '초기화', 134, 228, 262, 254),
+                Button('cal_test', '리더로 확인', 266, 228, 394, 254)]
+
+    # ---------------- input ----------------
+    def on_mouse(self, down, x, y, cmd):
+        """창 좌표를 패널 좌표로 바꿔서 넘겨줄 것. down=True 누름 / False 뗌."""
+        if not down:
+            self.pressed = None
+            return
+        for t in self.tabs:
+            if t.hit(x, y):
+                self.tab = t.name[4:]
+                self.msg = ('기준 자세로 이동 중 — 리더를 같은 자세로 맞추세요'
+                            if self.tab == 'calib' else '')
+                return
+        for btn in self.buttons[self.tab]:
+            if btn.hit(x, y):
+                if btn.hold:
+                    self._to_manual(cmd)
+                    self.pressed = btn.name
+                else:
+                    self._click(btn.name, cmd)
+                return
+
+    def _to_manual(self, cmd):
+        if self.mode != 'manual':
+            self.mode = 'manual'
+            self.target = np.array(cmd, dtype=float)
+
+    def _click(self, name, cmd):
+        if name == 'mode_leader':
+            self.mode, self.msg = 'leader', '리더를 따라갑니다 (천천히 동기화)'
+        elif name == 'mode_manual':
+            self._to_manual(cmd)
+        elif name == 'speed':
+            self.fine = not self.fine
+        elif name in ('home', 'zero', 'open', 'close', 'stop'):
+            self._to_manual(cmd)
+            if name == 'home':
+                self.target = S.HOME_Q.copy()
+            elif name == 'zero':
+                self.target = REF_POSE.copy()
+            elif name == 'open':
+                self.target[5] = S.GRIPPER_OPEN
+            elif name == 'close':
+                self.target[5] = S.GRIPPER_CLOSED
+            elif name == 'stop':
+                self.target = np.array(cmd, dtype=float)
+        elif name == 'cap_zero':
+            if self._raw is None:
+                self.msg = '리더 신호가 없습니다'
+                return
+            off = -self._raw[:5]
+            self.calib.arm_offsets = [float(v) for v in off]
+            big = np.abs(off) > 0.3
+            self.msg = ('영점 저장됨 (아직 파일 저장 전)' if not big.any() else
+                        f'주의: 보정값이 큼 (j{np.flatnonzero(big)[0] + 1}) — 자세 재확인')
+        elif name in ('cap_rel', 'cap_sq'):
+            if self._raw is None:
+                self.msg = '리더 신호가 없습니다'
+                return
+            if name == 'cap_rel':
+                self.calib.grip_released = float(self._raw[5])
+                self.msg = '그리퍼 놓음 값 캡처'
+            else:
+                self.calib.grip_squeezed = float(self._raw[5])
+                self.msg = '그리퍼 당김 값 캡처'
+        elif name == 'cal_save':
+            p = self.calib.save(self.calib_path)
+            self.msg = f'저장: {p.replace(str(__import__("os").path.expanduser("~")), "~")}'
+        elif name == 'cal_reset':
+            self.calib.arm_offsets = [0.0] * 5
+            self.calib.grip_released = self.calib.grip_squeezed = None
+            self.msg = '보정값 초기화 (저장 전)'
+        elif name == 'cal_test':
+            self.tab, self.mode = 'control', 'leader'
+            self.msg = '리더를 움직여 시뮬 팔이 같은 자세인지 확인'
+
+    # ---------------- per tick ----------------
+    def desired(self, cmd, leader_raw, connected):
+        """이번 틱의 목표 자세(6) 또는 None(현재 유지)."""
+        self._raw = None if leader_raw is None else np.asarray(leader_raw)
+        if self.tab == 'calib':
+            return REF_POSE.copy()
+        if self.mode == 'leader':
+            return self.calib.apply(leader_raw) if connected else None
+        if self.target is None:
+            self.target = np.array(cmd, dtype=float)
+        if self.pressed:
+            self._jog(self.pressed)
+        return self.target.copy()
+
+    def _jog(self, name):
+        dt = 1.0 / S.CTRL_HZ
+        if name[0] == 'j':
+            i, sign = int(name[1]), (1 if name[2] == '+' else -1)
+            v = (0.15 if self.fine else 0.6) * (0.5 if i == 5 else 1.0)
+            self.target[i] += sign * v * dt
+            self.target[5] = np.clip(self.target[5], 0.0, 1.0)
+        elif name[0] == 'c':
+            axis = 'xyz'.index(name[1])
+            sign = 1 if name[2] == '+' else -1
+            v = 0.01 if self.fine else 0.04          # m/s
+            pos, R = self.ik.fk(self.target[:5])
+            pos[axis] += sign * v * dt
+            q, err = self.ik.solve(pos, R, self.target[:5], iters=30)
+            if err < 2e-3:
+                self.target[:5] = q
+                self.msg = ''
+            else:
+                self.msg = '도달할 수 없는 위치'
+
+    # ---------------- draw ----------------
+    def _btn(self, c, b, active=False):
+        pressed = self.pressed == b.name
+        fill = ACCENT if (active or pressed) else GRAY
+        c.rect(b.x0, b.y0, b.x1, b.y1, fill=fill, radius=4)
+        c.text(b.label, (b.x0 + b.x1) // 2, (b.y0 + b.y1) // 2, 13,
+               (255, 255, 255) if (active or pressed) else DARK, anchor='mm')
+
+    def draw(self, cmd, connected):
+        c = Canvas(np.full((H, W, 3), 250, np.uint8))
+        c.rect(0, 0, W, 26, fill=(30, 30, 30))
+        for t in self.tabs:
+            on = t.name[4:] == self.tab
+            if on:
+                c.rect(t.x0, t.y0, t.x1, t.y1, fill=(250, 250, 250))
+            c.text(t.label, (t.x0 + t.x1) // 2, 13, 13, DARK if on else (220, 220, 220),
+                   bold=on, anchor='mm')
+        c.text('리더 ●' if connected else '리더 ○', W - 8, 13, 12,
+               (120, 220, 120) if connected else (200, 120, 120), anchor='rm')
+        if self.tab == 'control':
+            self._draw_control(c, cmd)
+        else:
+            self._draw_calib(c)
+        if self.msg:
+            c.text(self.msg, 8, H - 22, 12, (200, 80, 30))
+        return c.array()
+
+    def _draw_control(self, c, cmd):
+        tgt = self.target if (self.mode == 'manual' and self.target is not None) else cmd
+        for b in self.buttons['control']:
+            active = (b.name == 'mode_leader' and self.mode == 'leader') or \
+                     (b.name == 'mode_manual' and self.mode == 'manual')
+            if b.name == 'speed':
+                b.label = '속도: 정밀' if self.fine else '속도: 빠름'
+            self._btn(c, b, active)
+        for i, n in enumerate(JOINT_NAMES):
+            y = 66 + i * 29
+            c.text(n, 8, y + 12, 12, (70, 70, 70), anchor='lm')
+            c.text(f'{tgt[i]:+.2f}', 140, y + 12, 13, anchor='mm')
+        c.text('그리퍼 끝 이동 (직교)', 204, 66, 12, (90, 90, 90))
+        pos, _ = self.ik.fk(np.asarray(tgt[:5]))
+        c.text(f'끝점 x {pos[0] * 100:5.1f}  y {pos[1] * 100:5.1f}  z {pos[2] * 100:5.1f} cm',
+               204, 246, 12, (90, 90, 90))
+
+    def _draw_calib(self, c):
+        cal = self.calib
+        c.text('리더를 시뮬 팔과 같은 기준 자세(모든 관절 0)로 맞추세요', 8, 32, 12, (60, 60, 60))
+        c.text('관절', 8, 52, 12, (120, 120, 120))
+        c.text('리더 raw', 120, 52, 12, (120, 120, 120))
+        c.text('보정값', 210, 52, 12, (120, 120, 120))
+        c.text('보정 후', 300, 52, 12, (120, 120, 120))
+        raw = self._raw
+        out = cal.apply(raw) if raw is not None else None
+        for i, n in enumerate(JOINT_NAMES):
+            y = 70 + i * 20
+            c.text(n, 8, y, 12)
+            c.text('—' if raw is None else f'{raw[i]:+.3f}', 120, y, 12)
+            if i < 5:
+                off = cal.arm_offsets[i]
+                c.text(f'{off:+.3f}', 210, y, 12, (200, 80, 30) if abs(off) > 0.3 else (30, 30, 30))
+            else:
+                g = ('—' if not cal.grip_done else f'{cal.grip_released:+.2f}→{cal.grip_squeezed:+.2f}')
+                c.text(g, 210, y, 12)
+            c.text('—' if out is None else f'{out[i]:+.3f}', 300, y, 12)
+        for b in self.buttons['calib']:
+            done = (b.name == 'cap_rel' and cal.grip_released is not None) or \
+                   (b.name == 'cap_sq' and cal.grip_squeezed is not None) or \
+                   (b.name == 'cap_zero' and any(abs(v) > 0 for v in cal.arm_offsets))
+            self._btn(c, b, done)
