@@ -16,11 +16,10 @@ import os
 import sys
 import time
 
-import h5py
 import numpy as np
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
-from omx_block_sort import scene as S  # noqa: E402
+from omx_block_sort.dataset import save_episode  # noqa: E402
 from omx_block_sort.env import BlockSortEnv  # noqa: E402
 from omx_block_sort.expert import ScriptedExpert  # noqa: E402
 
@@ -41,21 +40,7 @@ def run_episode(env, seed, noise, speed_range):
 
 
 def save(path, buf, seed, mask, **extra_attrs):
-    cameras = list(buf['images'])
-    with h5py.File(path, 'w') as f:
-        f.attrs.update(sim=True, seed=seed, success=bool(mask.all()),
-                       success_mask=mask, colors=S.COLOR_NAMES, fps=S.CTRL_HZ,
-                       cameras=list(cameras), source='scripted_expert')
-        f.attrs.update(extra_attrs)
-        o = f.create_group('observations')
-        o['qpos'] = np.asarray(buf['qpos'], np.float32)
-        o['qvel'] = np.asarray(buf['qvel'], np.float32)
-        im = o.create_group('images')
-        for c in cameras:
-            arr = np.asarray(buf['images'][c])
-            im.create_dataset(c, data=arr, chunks=(1, *arr.shape[1:]),
-                              compression='gzip', compression_opts=4)
-        f['action'] = np.asarray(buf['action'], np.float32)
+    save_episode(path, buf, seed, mask, **extra_attrs)
 
 
 def main():

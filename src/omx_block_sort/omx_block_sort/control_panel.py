@@ -3,6 +3,7 @@
 탭
   조작        리더/수동 모드, 관절 ± (누르고 있으면 계속), 그리퍼 끝 X/Y/Z 이동, 홈·열기·닫기
   캘리브레이션 ① 영점 캡처 ② 그리퍼 놓음 ③ 그리퍼 당김 → 저장
+  녹화        녹화 시작/저장/버리기/새 배치, 카운트다운, 최근 에피소드
 패널은 '목표 자세(target)'만 바꾸고, 실제 명령은 teleop 루프가 속도 제한을 걸어 따라간다.
 """
 from dataclasses import dataclass
@@ -35,7 +36,9 @@ class Button:
 
 
 class ControlPanel:
-    def __init__(self, model, calib: LeaderCalib, calib_path):
+    def __init__(self, model, calib: LeaderCalib, calib_path, recorder=None):
+        self.rec = recorder
+        self.requests = []            # teleop 루프가 처리할 요청 (예: 'new_layout')
         self.ik = IK(model)
         self.calib = calib
         self.calib_path = calib_path
@@ -46,9 +49,11 @@ class ControlPanel:
         self.target = None            # 수동 모드 목표 (6)
         self.msg = ''
         self._raw = None
-        self.buttons = {'control': self._layout_control(), 'calib': self._layout_calib()}
-        self.tabs = [Button('tab_control', '조작', 0, 0, 120, 26),
-                     Button('tab_calib', '캘리브레이션', 120, 0, 260, 26)]
+        self.buttons = {'control': self._layout_control(), 'calib': self._layout_calib(),
+                        'rec': self._layout_rec()}
+        self.tabs = [Button('tab_control', '조작', 0, 0, 90, 26),
+                     Button('tab_calib', '캘리브레이션', 90, 0, 210, 26),
+                     Button('tab_rec', '녹화', 210, 0, 290, 26)]
 
     # ---------------- layout ----------------
     def _layout_control(self):
@@ -80,6 +85,13 @@ class ControlPanel:
                 Button('cal_save', '저장', 6, 228, 130, 254),
                 Button('cal_reset', '초기화', 134, 228, 262, 254),
                 Button('cal_test', '리더로 확인', 266, 228, 394, 254)]
+
+    def _layout_rec(self):
+        return [Button('rec_toggle', '● 녹화 시작', 6, 54, 196, 92),
+                Button('rec_discard', '버리기', 200, 54, 296, 92),
+                Button('rec_new', '새 배치', 300, 54, 394, 92),
+                Button('opt_cd', '카운트다운', 6, 140, 196, 164),
+                Button('opt_auto', '저장 후 새 배치', 200, 140, 394, 164)]
 
     # ---------------- input ----------------
     def on_mouse(self, down, x, y, cmd):
@@ -152,6 +164,19 @@ class ControlPanel:
             self.calib.arm_offsets = [0.0] * 5
             self.calib.grip_released = self.calib.grip_squeezed = None
             self.msg = '보정값 초기화 (저장 전)'
+        elif name == 'rec_toggle' and self.rec:
+            if self.rec.state == 'idle':
+                self.rec.start()
+            else:
+                self.requests.append('save')
+        elif name == 'rec_discard' and self.rec:
+            self.rec.discard()
+        elif name == 'rec_new':
+            self.requests.append('new_layout')
+        elif name == 'opt_cd' and self.rec:
+            self.rec.use_countdown = not self.rec.use_countdown
+        elif name == 'opt_auto' and self.rec:
+            self.rec.auto_new_layout = not self.rec.auto_new_layout
         elif name == 'cal_test':
             self.tab, self.mode = 'control', 'leader'
             self.msg = '리더를 움직여 시뮬 팔이 같은 자세인지 확인'
@@ -211,10 +236,13 @@ class ControlPanel:
                (120, 220, 120) if connected else (200, 120, 120), anchor='rm')
         if self.tab == 'control':
             self._draw_control(c, cmd)
-        else:
+        elif self.tab == 'calib':
             self._draw_calib(c)
-        if self.msg:
-            c.text(self.msg, 8, H - 22, 12, (200, 80, 30))
+        else:
+            self._draw_rec(c)
+        msg = self.msg or (self.rec.msg if (self.rec and self.tab == 'rec') else '')
+        if msg:
+            c.text(msg, 8, H - 22, 12, (200, 80, 30))
         return c.array()
 
     def _draw_control(self, c, cmd):
@@ -259,3 +287,49 @@ class ControlPanel:
                    (b.name == 'cap_sq' and cal.grip_squeezed is not None) or \
                    (b.name == 'cap_zero' and any(abs(v) > 0 for v in cal.arm_offsets))
             self._btn(c, b, done)
+
+    def _draw_rec(self, c):
+        r = self.rec
+        if r is None:
+            c.text('녹화기 없음', 8, 40, 13)
+            return
+        tot = r.total_sec()
+        c.text(f'데이터셋 {len(r.episodes)}개 · 총 {int(tot // 60)}분 {int(tot % 60):02d}초', 8, 31, 13, bold=True)
+        c.text('…/' + '/'.join(r.out.rstrip('/').split('/')[-2:]), W - 8, 34, 10,
+               (130, 130, 130), anchor='ra')
+        for b in self.buttons['rec']:
+            if b.name == 'rec_toggle':
+                b.label = {'idle': '● 녹화 시작', 'countdown': '취소',
+                           'recording': '■ 저장'}[r.state]
+                fill = (220, 40, 40) if r.state != 'idle' else (60, 60, 60)
+                c.rect(b.x0, b.y0, b.x1, b.y1, fill=fill, radius=5)
+                c.text(b.label, (b.x0 + b.x1) // 2, (b.y0 + b.y1) // 2, 16, (255, 255, 255),
+                       bold=True, anchor='mm')
+                continue
+            if b.name == 'opt_cd':
+                b.label = f'카운트다운 {r.countdown_sec}초: {"켬" if r.use_countdown else "끔"}'
+                self._btn(c, b, r.use_countdown)
+            elif b.name == 'opt_auto':
+                b.label = f'저장 후 새 배치: {"켬" if r.auto_new_layout else "끔"}'
+                self._btn(c, b, r.auto_new_layout)
+            else:
+                self._btn(c, b)
+        if r.state == 'recording':
+            st = f'● 녹화 중  {r.n_frames / S.CTRL_HZ:5.1f}초 · {r.n_frames} 프레임'
+            col = (220, 40, 40)
+        elif r.state == 'countdown':
+            st, col = f'{r.countdown_left()}초 후 녹화 시작…', (220, 120, 0)
+        else:
+            st, col = '대기 — 녹화 시작을 누르거나 r 키', (90, 90, 90)
+        c.text(st, 8, 100, 13, col, bold=r.state != 'idle')
+        c.text('저장: 상단 RGB·깊이, 손목 영상 + 관절 각도 6 + 리더 명령 6 (30 Hz)', 8, 120, 11,
+               (110, 110, 110))
+        c.text('최근 에피소드', 8, 172, 12, (90, 90, 90))
+        for i, e in enumerate(r.episodes[-4:][::-1]):
+            y = 190 + i * 19
+            ok = e['ok'] == e['n'] and e['n'] > 0
+            c.text(e['name'], 8, y, 12)
+            c.text(f'{e["sec"]:5.1f}s', 130, y, 12)
+            c.text(f'성공 {e["ok"]}/{e["n"]}', 200, y, 12, (20, 150, 40) if ok else (200, 80, 30))
+            c.text('리더' if e['source'] == 'leader_teleop' else ('전문가' if 'expert' in e['source'] else e['source']),
+                   290, y, 12, (120, 120, 120))

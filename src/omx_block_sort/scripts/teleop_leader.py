@@ -15,7 +15,6 @@
 보정값: ~/omx_logan_ws/config/leader_calib.yaml (캘리브레이션 탭에서 생성, 시작 시 자동 로드)
 """
 import argparse
-import glob
 import os
 import sys
 import threading
@@ -33,16 +32,16 @@ from trajectory_msgs.msg import JointTrajectory
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
-from collect_demos import save  # noqa: E402
 from omx_block_sort import scene as S  # noqa: E402
 from omx_block_sort.env import BlockSortEnv  # noqa: E402
 from omx_block_sort.calib import DEFAULT_PATH as CALIB_PATH, LeaderCalib  # noqa: E402
 from omx_block_sort.control_panel import ControlPanel  # noqa: E402
+from omx_block_sort.dataset import Recorder  # noqa: E402
 from omx_block_sort.ui import PANEL_ORIGIN, compose  # noqa: E402
 
 JOINTS = (*S.ARM_JOINTS, S.GRIPPER_JOINT)
 WIN = 'Block Sort - Leader Teleop'
-HINTS = 'r 녹화 시작/저장   d 녹화 버리기   n 새 배치   space 일시정지   s 스냅샷   q 종료   (패널 버튼은 마우스)'
+HINTS = 'r 녹화 시작/저장   d 버리기   n 새 배치   space 일시정지   s 스냅샷   q 종료   ·  패널: 조작 / 캘리브레이션 / 녹화 탭'
 STALE_SEC = 0.5
 
 
@@ -81,11 +80,6 @@ class LeaderListener(Node):
             return (None if self.pos is None else self.pos.copy()), self.stamp, self.count
 
 
-def next_index(out):
-    files = glob.glob(os.path.join(out, 'episode_*.hdf5'))
-    return 1 + max((int(os.path.basename(f)[8:12]) for f in files), default=-1)
-
-
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--topic', default='/leader/joint_trajectory')
@@ -111,7 +105,8 @@ def main():
     if not (args.no_viewer or args.headless):
         viewer = mujoco.viewer.launch_passive(env.model, env.data)
     calib = LeaderCalib.load(args.calib)
-    panel = ControlPanel(env.model, calib, args.calib)
+    recorder = Recorder(args.out)
+    panel = ControlPanel(env.model, calib, args.calib, recorder)
     print(f'보정 파일: {args.calib} ({"로드" if os.path.exists(args.calib) else "없음 — 캘리브레이션 탭에서 생성"})')
     state = {'cmd': S.HOME_Q.copy()}
 
@@ -130,26 +125,26 @@ def main():
     obs = env.reset(seed)
     cmd = S.HOME_Q.copy()
     max_d = args.max_vel / S.CTRL_HZ
-    rec, buf, paused, quit_ = False, None, False, False
+    paused, quit_ = False, False
     saved_total, done_hold, tick, frame = 0, 0, 0, None
     loop_ms = 0.0
     print(f'리더 토픽 대기: {args.topic}  (ROS_DOMAIN_ID={os.environ.get("ROS_DOMAIN_ID", "0")})')
 
-    def start_rec():
-        return {'qpos': [], 'qvel': [], 'action': [], 'images': {}}
+    def new_layout():
+        nonlocal seed, obs, cmd
+        seed += 1
+        obs = env.reset(seed)
+        cmd = env.data.qpos[env.state_qadr].copy()
+        panel.target = cmd.copy() if panel.mode == 'manual' else None
 
-    def finish_rec(keep):
-        nonlocal rec, buf, saved_total
-        if rec and keep and buf['action']:
-            os.makedirs(args.out, exist_ok=True)
-            path = os.path.join(args.out, f'episode_{next_index(args.out):04d}.hdf5')
-            mask = env.success_mask()
-            save(path, buf, seed, mask, source='leader_teleop', sim=True)
+    def save_rec():
+        nonlocal saved_total
+        if recorder.save(seed, env.success_mask()):
             saved_total += 1
-            print(f'저장: {path}  T={len(buf["action"])}  success={mask.astype(int)}')
-        elif rec:
-            print('녹화 버림')
-        rec, buf = False, None
+            if recorder.auto_new_layout:
+                new_layout()
+            return True
+        return False
 
     while not quit_:
         t0 = time.time()
@@ -162,12 +157,7 @@ def main():
             if target is not None:
                 cmd = cmd + np.clip(target - cmd, -max_d, max_d)     # 속도 제한
             state['cmd'] = cmd
-            if rec:
-                buf['qpos'].append(obs['qpos'])
-                buf['qvel'].append(obs['qvel'])
-                for c, img in obs['images'].items():
-                    buf['images'].setdefault(c, []).append(img)
-                buf['action'].append(cmd.copy())
+            recorder.tick(obs, cmd)           # 관측(영상+관절 각도)과 이번 명령을 같은 프레임으로 기록
             if viewer is not None:
                 with viewer.lock():
                     obs = env.step(cmd)
@@ -176,14 +166,25 @@ def main():
 
         # --- 자동 녹화 (테스트용) ---
         if args.auto_record:
-            if connected and not rec and saved_total == 0:
-                rec, buf = True, start_rec()
+            recorder.use_countdown = recorder.auto_new_layout = False
+            if connected and recorder.state == 'idle' and saved_total == 0:
+                recorder.start()
                 print('자동 녹화 시작')
-            if rec and env.success_mask().all():
+            if recorder.recording and env.success_mask().all():
                 done_hold += 1
-            if rec and (done_hold > S.CTRL_HZ or (not connected and count > 0)):
-                finish_rec(True)
+            if recorder.recording and (done_hold > S.CTRL_HZ or (not connected and count > 0)):
+                save_rec()
                 quit_ = True
+
+        # --- 패널 요청 ---
+        while panel.requests:
+            req = panel.requests.pop(0)
+            if req == 'save':
+                save_rec()
+            elif req == 'new_layout':
+                if recorder.state != 'idle':
+                    recorder.discard()
+                new_layout()
 
         # --- 화면 ---
         if viewer is not None:
@@ -194,14 +195,15 @@ def main():
             lag = time.time() - stamp if leader is not None else float('inf')
             link = f'리더 연결 ({lag * 1000:.0f} ms)' if connected else (
                 '리더 끊김' if leader is not None else '리더 대기 중')
-            mode = {'leader': '리더', 'manual': '수동'}[panel.mode] if panel.tab == 'control' else '캘리브레이션'
-            n_rec = len(buf['action']) if rec else 0
-            header = f'[{mode}]  seed {seed}   {link}   저장 {saved_total}개'
-            if rec:
-                header += f'   녹화 {n_rec / S.CTRL_HZ:4.1f}s'
+            mode = '캘리브레이션' if panel.tab == 'calib' else {'leader': '리더', 'manual': '수동'}[panel.mode]
+            header = f'[{mode}]  seed {seed}   {link}   데이터셋 {len(recorder.episodes)}개'
+            if recorder.recording:
+                header += f'   녹화 {recorder.n_frames / S.CTRL_HZ:4.1f}s'
             header += f'   loop {loop_ms:4.1f}ms'
-            if rec:
-                badge = ('● REC', (220, 40, 40))
+            if recorder.recording:
+                badge = (f'● REC {recorder.n_frames / S.CTRL_HZ:4.1f}s', (220, 40, 40))
+            elif recorder.state == 'countdown':
+                badge = (f'시작 {recorder.countdown_left()}…', (230, 130, 0))
             elif env.success_mask().all():
                 badge = ('ALL DONE', (40, 150, 40))
             elif panel.mode == 'leader' and panel.tab == 'control' and not connected:
@@ -217,24 +219,23 @@ def main():
             wait = max(1, int(1000 * (1.0 / S.CTRL_HZ - (time.time() - t0))))
             k = cv2.waitKey(wait) & 0xFF
             if k in (ord('q'), 27) or cv2.getWindowProperty(WIN, cv2.WND_PROP_VISIBLE) < 1:
-                finish_rec(True)
+                if recorder.recording:
+                    save_rec()
                 break
             if k == ord(' '):
                 paused = not paused
             elif k == ord('r'):
-                if rec:
-                    finish_rec(True)
+                if recorder.state == 'idle':
+                    recorder.start()
                 else:
-                    rec, buf = True, start_rec()
-                    print('녹화 시작')
+                    save_rec()
             elif k == ord('d'):
-                finish_rec(False)
+                recorder.discard()
             elif k == ord('n'):
-                finish_rec(True)
-                seed += 1
-                obs = env.reset(seed)
-                cmd = env.data.qpos[env.state_qadr].copy()
-                panel.target = cmd.copy() if panel.mode == 'manual' else None
+                # 녹화 중이면 저장 (자동 새 배치가 켜져 있으면 save_rec가 이미 배치를 바꿈)
+                if not (recorder.recording and save_rec() and recorder.auto_new_layout):
+                    recorder.discard()
+                    new_layout()
             elif k == ord('s'):
                 d = os.path.expanduser('~/omx_logan_ws/outputs/snapshots')
                 os.makedirs(d, exist_ok=True)
