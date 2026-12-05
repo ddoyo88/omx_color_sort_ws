@@ -6,8 +6,9 @@ __pycache__/
 .vscode/browse.vc.db*
 config.env
 *.env
-# 대용량 데이터
+# 대용량 데이터 · 학습된 모델
 datasets/
 outputs/
 *.mp4
 .venv/
+models/
