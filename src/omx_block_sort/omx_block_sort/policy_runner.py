@@ -32,11 +32,11 @@ def model_dirs(root):
     out = []
     if not os.path.isdir(root):
         return out
-    for name in sorted(os.listdir(root), reverse=True):
+    for name in os.listdir(root):
         d = os.path.join(root, name)
         if os.path.exists(os.path.join(d, 'best.pt')):
             out.append(d)
-    return out
+    return sorted(out, key=lambda d: os.path.getmtime(os.path.join(d, 'best.pt')), reverse=True)   # 최근 모델 먼저
 
 
 def _train_actions(meta):
