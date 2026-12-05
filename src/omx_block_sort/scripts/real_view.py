@@ -40,6 +40,7 @@ from omx_block_sort.ui import Canvas, window_closed  # noqa: E402
 
 JOINTS = ('joint1', 'joint2', 'joint3', 'joint4', 'joint5', 'gripper_joint_1')
 COLOR_KR = {'red': '빨강', 'yellow': '노랑', 'blue': '파랑', 'green': '초록'}
+COLOR_RGB = {'red': (215, 45, 45), 'yellow': (230, 185, 0), 'blue': (40, 90, 220), 'green': (35, 150, 65)}
 WIN = 'Block Sort - Real Robot'
 W, H = 640, 480
 PANEL_H = 230
@@ -133,6 +134,25 @@ class RobotListener(Node):
             return self.leader, self.leader_t, self.follower, self.follower_vel, self.follower_t
 
 
+def target_badge(img, color, rec):
+    """상단 화면 왼쪽 아래: 이번에 넣을 블럭 색 (블럭 1개 모드)."""
+    c = Canvas(img)
+    col = COLOR_RGB[color]
+    c.rect(10, H - 58, 250, H - 10, fill=col, radius=8)
+    fg = (30, 30, 30) if color == 'yellow' else (255, 255, 255)
+    c.text(f'대상: {COLOR_KR[color]} 블럭', 130, H - 34, 22, fg, bold=True, anchor='mm')
+    return c.array()
+
+
+def color_counts(episodes):
+    """블럭 1개 모드 에피소드를 대상 색별로: {색: (성공, 실패)}."""
+    out = {c: [0, 0] for c in S.COLOR_NAMES}
+    for e in episodes:
+        if e['mode'] == 'block' and e['target'] in out:
+            out[e['target']][0 if e['ok'] else 1] += 1
+    return out
+
+
 def tile(cam, frame, stamp, title):
     if frame is None:
         img = np.full((H, W, 3), 40, np.uint8)
@@ -149,7 +169,8 @@ def tile(cam, frame, stamp, title):
     return c.array()
 
 
-def panel(robot, rec, target, stats):
+def panel(robot, rec, target, stats, buttons):
+    """buttons: 마우스 영역 [(x0, y0, x1, y1, 이름)] — 화면 좌표(패널은 카메라 아래 y=H부터)를 채워 넣음."""
     leader, lt, follower, _, ft = robot
     now = time.time()
     c = Canvas(np.full((PANEL_H, 2 * W, 3), 245, np.uint8))
@@ -177,7 +198,39 @@ def panel(robot, rec, target, stats):
     if rec.msg:
         c.text(rec.msg, 2 * W - 12, 72, 13, (40, 40, 140), anchor='rm')
 
-    x0, colw, y0, rowh = 12, 140, 96, 26
+    # 오른쪽: 대상 색 버튼 (블럭 1개 모드) + 색별 녹화 개수 + 모드 전환
+    buttons.clear()
+    counts = color_counts(rec.episodes)
+    bw, bh, gap = 92, 52, 6
+    bx0, by0 = 2 * W - 12 - 4 * bw - 3 * gap, 92
+    idle = rec.state == 'idle'
+    for i, col in enumerate(S.COLOR_NAMES):
+        x = bx0 + i * (bw + gap)
+        on = rec.mode == 'block' and col == target
+        rgb = COLOR_RGB[col]
+        if on:
+            c.rect(x - 3, by0 - 3, x + bw + 3, by0 + bh + 3, fill=(30, 30, 30), radius=8)
+            c.rect(x, by0, x + bw, by0 + bh, fill=rgb, radius=6)
+            fg = (30, 30, 30) if col == 'yellow' else (255, 255, 255)
+        else:
+            c.rect(x, by0, x + bw, by0 + bh, fill=(255, 255, 255), outline=rgb, width=3, radius=6)
+            fg = rgb if rec.mode == 'block' else (170, 170, 170)
+        ok, bad = counts[col]
+        c.text(f'{i + 1} {COLOR_KR[col]}', x + bw / 2, by0 + 16, 15, fg, bold=True, anchor='mm')
+        c.text(f'성공 {ok}' + (f' · 실패 {bad}' if bad else ''), x + bw / 2, by0 + 38, 12, fg, anchor='mm')
+        if idle:
+            buttons.append((x, H + by0, x + bw, H + by0 + bh, ('target', i)))
+    mx0 = bx0
+    c.rect(mx0, 154, 2 * W - 12, 180, fill=(225, 225, 225) if idle else (238, 238, 238), outline=(190, 190, 190))
+    c.text('단위: ' + ('블럭 1개 (색별)' if rec.mode == 'block' else '블럭 4개 전부') + '  ↔ 바꾸기 (m)',
+           (mx0 + 2 * W - 12) / 2, 167, 13, (40, 40, 40) if idle else (170, 170, 170), anchor='mm')
+    if idle:
+        buttons.append((mx0, H + 154, 2 * W - 12, H + 180, ('mode', 0)))
+    if rec.mode == 'block':
+        c.text('색 버튼/1–4로 대상 선택 · 성공 저장하면 다음 색(빨→노→파→초)', 2 * W - 12, 194, 12,
+               (100, 100, 100), anchor='rm')
+
+    x0, colw, y0, rowh = 12, 118, 96, 26
     c.text('관절 (rad)', x0, y0, 13, (90, 90, 90), anchor='lm')
     for i, name in enumerate(('리더 명령', '팔로워 실제', '차이')):
         c.text(name, x0, y0 + rowh * (i + 1), 13, (40, 40, 40), bold=True, anchor='lm')
@@ -203,7 +256,7 @@ def main():
     ap.add_argument('--wrist', default='Innomaker', help='손목 카메라 by-id 이름 일부 또는 video 번호')
     ap.add_argument('--leader-topic', default='/leader/joint_trajectory')
     ap.add_argument('--follower-topic', default='/joint_states')
-    ap.add_argument('--mode', choices=('full', 'block'), default='full', help='녹화 단위: 블럭 4개 / 1개')
+    ap.add_argument('--mode', choices=('full', 'block'), default='block', help='녹화 단위: 블럭 1개(색별, 기본) / 4개')
     ap.add_argument('--rec-size', default='320x240', help='저장 이미지 크기 (시뮬 데이터와 같게 320x240)')
     ap.add_argument('--out', default=os.path.expanduser('~/omx_logan_ws/datasets/block_sort_real'))
     ap.add_argument('--snap-dir', default=os.path.expanduser('~/omx_logan_ws/snapshots'))
@@ -250,6 +303,16 @@ def main():
             state['target'] = (state['target'] + 1) % len(S.COLOR_NAMES)
 
     cv2.namedWindow(WIN, cv2.WINDOW_AUTOSIZE)
+    buttons = []
+    clicks = []
+
+    def on_mouse(ev, mx, my, flags, _):
+        if ev == cv2.EVENT_LBUTTONDOWN:
+            for x0, y0, x1, y1, act in buttons:
+                if x0 <= mx <= x1 and y0 <= my <= y1:
+                    clicks.append(act)
+                    break
+    cv2.setMouseCallback(WIN, on_mouse)
     period = 1.0 / S.CTRL_HZ
     next_t = time.time()
     n_loop, t_fps = 0, time.time()
@@ -277,9 +340,11 @@ def main():
                     rec.msg = '리더/팔로워/카메라 신호 없음 — 이 동안은 기록하지 않음'
 
             top = tile(cams['top'], *frames['top'], '상단 카메라 (실제)')
+            if rec.mode == 'block':
+                top = target_badge(top, S.COLOR_NAMES[state['target']], rec)
             wrist = tile(cams['wrist'], *frames['wrist'], '손목 카메라 (실제)')
             screen = np.vstack([np.hstack([top, wrist]),
-                                panel(robot, rec, S.COLOR_NAMES[state['target']], stats)])
+                                panel(robot, rec, S.COLOR_NAMES[state['target']], stats, buttons)])
             cv2.imshow(WIN, cv2.cvtColor(screen, cv2.COLOR_RGB2BGR))
 
             # 30 Hz 유지: 남은 시간만큼 키 입력 대기
@@ -293,6 +358,14 @@ def main():
             if time.time() - t_fps >= 1.0:
                 stats['loop_fps'], n_loop, t_fps = n_loop / (time.time() - t_fps), 0, time.time()
 
+            while clicks:                     # 마우스 버튼 = 같은 동작의 키
+                act, i = clicks.pop(0)
+                if act == 'target':
+                    if rec.mode != 'block':
+                        rec.mode = 'block'
+                    key = ord('1') + i
+                elif act == 'mode':
+                    key = ord('m')
             if key == ord('q') or window_closed(WIN):
                 break
             elif key == ord('r'):
