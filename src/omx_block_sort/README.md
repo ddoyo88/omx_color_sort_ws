@@ -38,6 +38,7 @@ scripts/
   sim_ui.py          자동 시연 보기: 3D 뷰어 + 카메라 상태 UI
   teleop_leader.py   리더(OMX-L)로 시뮬 팔로워 조종 + 녹화 (카메라 상태 UI 포함)
   mock_leader.py     가짜 리더 (실제 리더 없이 teleop 시험용, 같은 토픽 발행)
+  real_view.py       실제 로봇 보기: 상단·손목 USB 카메라 영상 + 리더/팔로워 관절값·차이
   dataset_viewer.py  녹화 확인: 영상 3개 + 관절 각도 그래프 재생, 잘못된 에피소드 휴지통
   view_sim.py        MuJoCo 뷰어만
   collect_demos.py   시연 수집 → HDF5
@@ -106,6 +107,28 @@ cd ~/omx_logan_ws/src/omx_block_sort
 - 리더 없이 시험: `scripts/mock_leader.py --seed 1000 [--per-block]` (터미널 1 대신) + `teleop_leader.py --seed 1000 [--mode block]`
 - venv에서 rclpy 사용: ROS를 source하면 됨 (venv에 `pyyaml` 설치 필요)
 - 3D 뷰어 Key 슬라이더용 키프레임 `home`, `zero` (키프레임이 1개뿐이면 뷰어에서 Save/Load key 시 오류로 종료될 수 있어 2개로 둠)
+
+## 실제 로봇: 리더로 팔로워 움직이기 + 실제 영상 보기
+포트는 연결 순서에 따라 바뀔 수 있음 → `ls -l /dev/serial/by-id/` 로 확인 (리더 모터 ID 1–6, 팔로워 ID 11–16).
+현재 장비: 리더 `/dev/ttyACM0`, 팔로워 `/dev/ttyACM1`.
+```bash
+# 터미널 1: 리더
+ros2 launch open_manipulator_bringup omx_l_leader_ai.launch.py port_name:=/dev/ttyACM0
+# 터미널 2: 실제 팔로워 (arm_controller가 /leader/joint_trajectory를 직접 받음)
+#   ⚠ 시작하자마자 리더 자세로 이동 (모터 Profile Velocity 50 ≈ 1.2 rad/s) → 리더를 팔로워와 비슷한 자세로 두고 실행
+ros2 launch open_manipulator_bringup omx_f_follower_ai.launch.py port_name:=/dev/ttyACM1
+# 터미널 3: 실제 카메라 + 관절값 화면
+source /opt/ros/jazzy/setup.bash
+cd ~/omx_logan_ws/src/omx_block_sort
+~/omx_logan_ws/.venv/bin/python scripts/real_view.py     # s 스냅샷(~/omx_logan_ws/snapshots), q 종료
+```
+| 카메라 | 장치 (`/dev/v4l/by-id`) | 옵션 |
+|---|---|---|
+| 상단 | SNAP U2 | `--top SNAP_U2` (또는 video 번호) |
+| 손목 | Innomaker U20CAM 720P | `--wrist Innomaker` |
+(LG Camera는 노트북 내장 웹캠이라 쓰지 않음)
+
+화면 아래 패널: 리더 명령 / 팔로워 실제 관절값 / 차이 (초록 < 0.05, 주황 < 0.2, 빨강 ≥ 0.2 rad).
 
 ## 모방학습 데이터 녹화
 모방학습(ACT)은 **같은 시각의 영상 + 관절 각도 + 명령**이 한 프레임으로 묶인 데이터가 필요하다.
