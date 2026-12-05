@@ -38,7 +38,7 @@ scripts/
   sim_ui.py          자동 시연 보기: 3D 뷰어 + 카메라 상태 UI
   teleop_leader.py   리더(OMX-L)로 시뮬 팔로워 조종 + 녹화 (카메라 상태 UI 포함)
   mock_leader.py     가짜 리더 (실제 리더 없이 teleop 시험용, 같은 토픽 발행)
-  real_view.py       실제 로봇 보기: 상단·손목 USB 카메라 영상 + 리더/팔로워 관절값·차이
+  real_view.py       실제 로봇 보기 + 녹화: 상단·손목 USB 카메라 + 리더/팔로워 관절값 → HDF5
   dataset_viewer.py  녹화 확인: 영상 3개 + 관절 각도 그래프 재생, 잘못된 에피소드 휴지통
   view_sim.py        MuJoCo 뷰어만
   collect_demos.py   시연 수집 → HDF5
@@ -120,7 +120,7 @@ ros2 launch open_manipulator_bringup omx_f_follower_ai.launch.py port_name:=/dev
 # 터미널 3: 실제 카메라 + 관절값 화면
 source /opt/ros/jazzy/setup.bash
 cd ~/omx_logan_ws/src/omx_block_sort
-~/omx_logan_ws/.venv/bin/python scripts/real_view.py     # s 스냅샷(~/omx_logan_ws/snapshots), q 종료
+~/omx_logan_ws/.venv/bin/python scripts/real_view.py [--mode block]   # → ~/omx_logan_ws/datasets/block_sort_real
 ```
 | 카메라 | 장치 (`/dev/v4l/by-id`) | 옵션 |
 |---|---|---|
@@ -129,6 +129,25 @@ cd ~/omx_logan_ws/src/omx_block_sort
 (LG Camera는 노트북 내장 웹캠이라 쓰지 않음)
 
 화면 아래 패널: 리더 명령 / 팔로워 실제 관절값 / 차이 (초록 < 0.05, 주황 < 0.2, 빨강 ≥ 0.2 rad).
+
+카메라는 MJPG 30 fps로 열고 `exposure_dynamic_framerate=0`으로 둔다 (손목 Innomaker는 어두우면 자동 노출이 12 fps까지 낮춤 → 대신 영상이 조금 어두움).
+`CAP_PROP_BUFFERSIZE=1`은 쓰지 않음 (버퍼 1개면 15 fps로 떨어짐, 지연은 읽기 스레드가 최신 프레임만 보관해서 해결).
+
+### 실제 로봇 녹화
+| 키 | 동작 |
+|---|---|
+| `r` | 녹화 시작 (3초 카운트다운) / 한 번 더 누르면 **성공**으로 저장 |
+| `f` | **실패**로 저장 |
+| `d` | 버리기 (카운트다운 중이면 취소) |
+| `m` | 블럭 4개 ↔ 1개 모드 (대기 중에만) |
+| `1`–`4` | 블럭 1개 모드 대상 색 (빨·노·파·초). 성공 저장하면 다음 색으로 넘어감 |
+| `s` 스냅샷 · `q` 종료 (녹화 중이면 버림) | |
+
+- 저장 형식은 시뮬 teleop과 같음 (`dataset.py`): `qpos`·`qvel` = 팔로워 `/joint_states`, `action` = 리더 명령, `images/top`, `images/wrist` (320×240, 깊이 없음), `timestamp`(s)
+- attrs: `sim=False`, `source=leader_teleop_real`, `mode`, `target_color`, `stale_frames`(카메라 프레임이 0.2초 넘게 오래된 프레임 수)
+- 성공 여부는 자동 판정이 없어서 사람이 `r`(성공) / `f`(실패)로 정함. 2초 미만은 저장하지 않음
+- 리더·팔로워·카메라 중 하나라도 끊기면 녹화 시작이 안 되고, 녹화 중 끊긴 동안은 기록하지 않음
+- 녹화 루프 30 Hz (`timestamp` 간격 확인: 평균 33.3 ms)
 
 ## 모방학습 데이터 녹화
 모방학습(ACT)은 **같은 시각의 영상 + 관절 각도 + 명령**이 한 프레임으로 묶인 데이터가 필요하다.

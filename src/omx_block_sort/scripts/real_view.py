@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""실제 로봇 보기: 상단·손목 USB 카메라 영상 + 리더/팔로워 관절값.
+"""실제 로봇 보기 + 녹화: 상단·손목 USB 카메라 영상 + 리더/팔로워 관절값 → HDF5.
 
 준비:
   터미널 1 (리더):   ros2 launch open_manipulator_bringup omx_l_leader_ai.launch.py port_name:=<리더 포트>
@@ -7,14 +7,20 @@
     → 팔로워의 arm_controller가 /leader/joint_trajectory를 직접 받아 리더를 따라간다
 실행:
   source /opt/ros/jazzy/setup.bash
-  ~/omx_logan_ws/.venv/bin/python scripts/real_view.py
+  ~/omx_logan_ws/.venv/bin/python scripts/real_view.py [--mode block]
 
+녹화 (시뮬 teleop과 같은 HDF5 형식, sim=False, 이미지 320x240, 깊이 없음):
+  observations/qpos, qvel = 팔로워 /joint_states, action = 리더 명령, images/top, wrist, timestamp
+  → ~/omx_logan_ws/datasets/block_sort_real
+키: r 녹화 시작(3초 카운트다운) / 한 번 더 → 성공으로 저장
+    f 실패로 저장   d 버리기   m 블럭 4개 ↔ 1개 모드   1–4 대상 색(빨·노·파·초)
+    s 스냅샷   q 종료 (녹화 중이면 버림)
 카메라는 /dev/v4l/by-id 이름으로 찾는다 (USB 꽂는 순서가 바뀌어도 같은 카메라).
-키: s 스냅샷, q 종료
 """
 import argparse
 import glob
 import os
+import subprocess
 import sys
 import threading
 import time
@@ -28,13 +34,17 @@ from sensor_msgs.msg import JointState
 from trajectory_msgs.msg import JointTrajectory
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
+from omx_block_sort import scene as S  # noqa: E402
+from omx_block_sort.dataset import Recorder  # noqa: E402
 from omx_block_sort.ui import Canvas, window_closed  # noqa: E402
 
 JOINTS = ('joint1', 'joint2', 'joint3', 'joint4', 'joint5', 'gripper_joint_1')
+COLOR_KR = {'red': '빨강', 'yellow': '노랑', 'blue': '파랑', 'green': '초록'}
 WIN = 'Block Sort - Real Robot'
 W, H = 640, 480
-PANEL_H = 190
-STALE_SEC = 0.5
+PANEL_H = 230
+STALE_SEC = 0.5        # 관절 신호 끊김 판단
+CAM_STALE_SEC = 0.2    # 카메라 프레임이 이보다 오래되면 '지연 프레임'으로 셈
 
 
 def find_cam(pattern):
@@ -46,18 +56,25 @@ def find_cam(pattern):
 
 
 class Camera:
-    """백그라운드 스레드에서 계속 읽어 최신 프레임만 보관 (버퍼 지연 방지)."""
+    """백그라운드 스레드에서 계속 읽어 최신 프레임만 보관 (버퍼 지연 방지, BUFFERSIZE=1은 15fps로 떨어져서 안 씀).
+    MJPG 30fps 요청 + 자동 노출이 프레임률을 낮추지 않게 설정 (어두우면 12fps까지 떨어지는 카메라 있음)."""
 
-    def __init__(self, path):
+    def __init__(self, path, fps=30):
         self.path, self.frame, self.stamp, self.fps = path, None, 0.0, 0.0
         self.lock = threading.Lock()
-        self.cap = cv2.VideoCapture(path, cv2.CAP_V4L2) if path else None
-        if self.cap is not None and self.cap.isOpened():
-            self.cap.set(cv2.CAP_PROP_FRAME_WIDTH, W)
-            self.cap.set(cv2.CAP_PROP_FRAME_HEIGHT, H)
-            self.cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
+        self.cap = None
+        if path:
+            subprocess.run(['v4l2-ctl', '-d', os.path.realpath(path),
+                            '--set-ctrl=exposure_dynamic_framerate=0'], capture_output=True)
+            self.cap = cv2.VideoCapture(path, cv2.CAP_V4L2)
+            if self.cap.isOpened():
+                self.cap.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*'MJPG'))
+                self.cap.set(cv2.CAP_PROP_FRAME_WIDTH, W)
+                self.cap.set(cv2.CAP_PROP_FRAME_HEIGHT, H)
+                self.cap.set(cv2.CAP_PROP_FPS, fps)
         self.running = True
-        threading.Thread(target=self._loop, daemon=True).start()
+        self.thread = threading.Thread(target=self._loop, daemon=True)
+        self.thread.start()
 
     def _loop(self):
         n, t0 = 0, time.time()
@@ -79,6 +96,7 @@ class Camera:
 
     def close(self):
         self.running = False
+        self.thread.join(timeout=1.0)    # 읽는 중에 release하면 프로세스가 abort됨
         if self.cap is not None:
             self.cap.release()
 
@@ -88,7 +106,7 @@ class RobotListener(Node):
         super().__init__('block_sort_real_view')
         self.lock = threading.Lock()
         self.leader, self.leader_t = None, 0.0
-        self.follower, self.follower_t = None, 0.0
+        self.follower, self.follower_vel, self.follower_t = None, None, 0.0
         self.create_subscription(JointTrajectory, leader_topic, self._on_leader, 10)
         self.create_subscription(JointState, follower_topic, self._on_follower, qos_profile_sensor_data)
 
@@ -102,17 +120,20 @@ class RobotListener(Node):
 
     def _on_follower(self, msg):
         m = dict(zip(msg.name, msg.position))
-        if all(j in m for j in JOINTS):
-            with self.lock:
-                self.follower, self.follower_t = np.array([m[j] for j in JOINTS]), time.time()
+        if not all(j in m for j in JOINTS):
+            return
+        v = dict(zip(msg.name, msg.velocity)) if len(msg.velocity) == len(msg.name) else {}
+        with self.lock:
+            self.follower = np.array([m[j] for j in JOINTS])
+            self.follower_vel = np.array([v.get(j, 0.0) for j in JOINTS])
+            self.follower_t = time.time()
 
     def snapshot(self):
         with self.lock:
-            return self.leader, self.leader_t, self.follower, self.follower_t
+            return self.leader, self.leader_t, self.follower, self.follower_vel, self.follower_t
 
 
-def tile(cam, title):
-    frame, stamp = cam.latest()
+def tile(cam, frame, stamp, title):
     if frame is None:
         img = np.full((H, W, 3), 40, np.uint8)
         c = Canvas(img)
@@ -128,8 +149,8 @@ def tile(cam, title):
     return c.array()
 
 
-def panel(listener):
-    leader, lt, follower, ft = listener.snapshot()
+def panel(robot, rec, target, stats):
+    leader, lt, follower, _, ft = robot
     now = time.time()
     c = Canvas(np.full((PANEL_H, 2 * W, 3), 245, np.uint8))
     l_ok = leader is not None and now - lt < STALE_SEC
@@ -138,14 +159,30 @@ def panel(listener):
     c.text('연결됨' if l_ok else '신호 없음', 52, 14, 13, (60, 60, 60), anchor='lm')
     c.text('팔로워', 160, 14, 14, (20, 120, 40) if f_ok else (200, 40, 40), bold=True, anchor='lm')
     c.text('연결됨' if f_ok else '신호 없음', 214, 14, 13, (60, 60, 60), anchor='lm')
-    c.text('s 스냅샷   q 종료', 2 * W - 12, 14, 13, (90, 90, 90), anchor='rm')
+    c.text(f'화면 {stats["loop_fps"]:4.1f} Hz', 320, 14, 13, (90, 90, 90), anchor='lm')
 
-    x0, colw, y0, rowh = 12, 200, 40, 28
+    # 오른쪽 위: 녹화 상태
+    unit = '블럭 1개' if rec.mode == 'block' else '블럭 4개'
+    head = f'[{unit}' + (f' · 대상 {COLOR_KR[target]}]' if rec.mode == 'block' else ']')
+    head += f'   데이터셋 {len(rec.episodes)}개 ({rec.total_sec() / 60:.1f}분)'
+    c.text(head, 2 * W - 12, 14, 13, (40, 40, 40), bold=True, anchor='rm')
+    if rec.recording:
+        sec = rec.n_frames / S.CTRL_HZ
+        c.rect(2 * W - 250, 30, 2 * W - 12, 58, fill=(220, 40, 40), radius=6)
+        c.text(f'● REC {sec:5.1f}s   지연 {stats["stale"]}', 2 * W - 131, 44, 15, (255, 255, 255),
+               bold=True, anchor='mm')
+    elif rec.state == 'countdown':
+        c.rect(2 * W - 250, 30, 2 * W - 12, 58, fill=(230, 130, 0), radius=6)
+        c.text(f'시작 {rec.countdown_left()}…', 2 * W - 131, 44, 15, (255, 255, 255), bold=True, anchor='mm')
+    if rec.msg:
+        c.text(rec.msg, 2 * W - 12, 72, 13, (40, 40, 140), anchor='rm')
+
+    x0, colw, y0, rowh = 12, 140, 96, 26
     c.text('관절 (rad)', x0, y0, 13, (90, 90, 90), anchor='lm')
     for i, name in enumerate(('리더 명령', '팔로워 실제', '차이')):
         c.text(name, x0, y0 + rowh * (i + 1), 13, (40, 40, 40), bold=True, anchor='lm')
     for k, j in enumerate(JOINTS):
-        x = x0 + 110 + k * colw * 0.95
+        x = x0 + 110 + k * colw
         c.text('gripper' if j.startswith('gripper') else j, x, y0, 13, (90, 90, 90), anchor='lm')
         if leader is not None:
             c.text(f'{leader[k]:+.3f}', x, y0 + rowh, 14, (30, 30, 30), anchor='lm')
@@ -155,8 +192,8 @@ def panel(listener):
             e = leader[k] - follower[k]
             col = (200, 40, 40) if abs(e) > 0.2 else (200, 130, 0) if abs(e) > 0.05 else (20, 120, 40)
             c.text(f'{e:+.3f}', x, y0 + 3 * rowh, 14, col, bold=True, anchor='lm')
-    c.text('차이: 초록 < 0.05 · 주황 < 0.2 · 빨강 ≥ 0.2 rad (움직이는 중에는 지연 때문에 커질 수 있음)',
-           x0, PANEL_H - 18, 12, (110, 110, 110), anchor='lm')
+    c.text('r 녹화 시작 / 성공 저장   f 실패 저장   d 버리기   m 4개↔1개   1–4 대상 색   s 스냅샷   q 종료',
+           x0, PANEL_H - 16, 13, (80, 80, 80), anchor='lm')
     return c.array()
 
 
@@ -166,33 +203,124 @@ def main():
     ap.add_argument('--wrist', default='Innomaker', help='손목 카메라 by-id 이름 일부 또는 video 번호')
     ap.add_argument('--leader-topic', default='/leader/joint_trajectory')
     ap.add_argument('--follower-topic', default='/joint_states')
-    ap.add_argument('--out', default=os.path.expanduser('~/omx_logan_ws/snapshots'))
+    ap.add_argument('--mode', choices=('full', 'block'), default='full', help='녹화 단위: 블럭 4개 / 1개')
+    ap.add_argument('--rec-size', default='320x240', help='저장 이미지 크기 (시뮬 데이터와 같게 320x240)')
+    ap.add_argument('--out', default=os.path.expanduser('~/omx_logan_ws/datasets/block_sort_real'))
+    ap.add_argument('--snap-dir', default=os.path.expanduser('~/omx_logan_ws/snapshots'))
     args = ap.parse_args()
+    rw, rh = (int(v) for v in args.rec_size.split('x'))
 
     cams = {'top': Camera(find_cam(args.top)), 'wrist': Camera(find_cam(args.wrist))}
     for k, cam in cams.items():
-        print(f'[real_view] {k}: {cam.path}')
+        print(f'[real_view] {k}: {cam.path}', flush=True)
 
     rclpy.init()
     listener = RobotListener(args.leader_topic, args.follower_topic)
     threading.Thread(target=rclpy.spin, args=(listener,), daemon=True).start()
 
+    rec = Recorder(args.out, source='leader_teleop_real')
+    rec.mode, rec.auto_save, rec.auto_new_layout = args.mode, False, False
+    state = {'target': 0}
+    stats = {'loop_fps': 0.0, 'stale': 0}
+
+    def begin_meta():
+        stats['stale'] = 0
+        tgt = S.COLOR_NAMES[state['target']] if rec.mode == 'block' else None
+        return {'sim': False, 'target_color': tgt, 'image_size': (rw, rh),
+                'camera_devices': [os.path.basename(c.path or '') for c in cams.values()]}
+    rec.begin_hook = begin_meta
+
+    def save(success):
+        if rec.state == 'countdown':
+            rec.discard()
+            return
+        if not rec.recording:
+            return
+        if rec.n_frames < rec.min_sec * S.CTRL_HZ:
+            rec.discard()
+            rec.msg = f'{rec.min_sec:g}초 미만 녹화는 저장하지 않음 (버림)'
+            return
+        mask = np.zeros(len(S.COLOR_NAMES), bool)
+        if rec.mode == 'block':
+            mask[S.COLOR_NAMES.index(rec.meta['target_color'])] = success
+        else:
+            mask[:] = success
+        rec.meta['stale_frames'] = stats['stale']
+        if rec.save(-1, mask) and rec.mode == 'block' and success:   # 다음 색으로
+            state['target'] = (state['target'] + 1) % len(S.COLOR_NAMES)
+
     cv2.namedWindow(WIN, cv2.WINDOW_AUTOSIZE)
+    period = 1.0 / S.CTRL_HZ
+    next_t = time.time()
+    n_loop, t_fps = 0, time.time()
     try:
         while True:
-            top = tile(cams['top'], '상단 카메라 (실제)')
-            wrist = tile(cams['wrist'], '손목 카메라 (실제)')
-            frame = np.vstack([np.hstack([top, wrist]), panel(listener)])
-            cv2.imshow(WIN, cv2.cvtColor(frame, cv2.COLOR_RGB2BGR))
-            key = cv2.waitKey(30) & 0xFF
+            robot = listener.snapshot()
+            leader, lt, follower, fvel, ft = robot
+            now = time.time()
+            frames = {k: cam.latest() for k, cam in cams.items()}
+
+            # 녹화: 관절·카메라가 모두 있을 때만 프레임 기록
+            linked = (leader is not None and follower is not None
+                      and now - lt < STALE_SEC and now - ft < STALE_SEC
+                      and all(f is not None for f, _ in frames.values()))
+            if rec.state != 'idle':
+                if linked:
+                    if any(now - st > CAM_STALE_SEC for _, st in frames.values()) and rec.recording:
+                        stats['stale'] += 1
+                    obs = {'qpos': follower.astype(np.float32), 'qvel': fvel.astype(np.float32),
+                           'images': {k: cv2.resize(f, (rw, rh), interpolation=cv2.INTER_AREA)
+                                      for k, (f, _) in frames.items()},
+                           'stamp': now}
+                    rec.tick(obs, leader)
+                elif rec.recording:
+                    rec.msg = '리더/팔로워/카메라 신호 없음 — 이 동안은 기록하지 않음'
+
+            top = tile(cams['top'], *frames['top'], '상단 카메라 (실제)')
+            wrist = tile(cams['wrist'], *frames['wrist'], '손목 카메라 (실제)')
+            screen = np.vstack([np.hstack([top, wrist]),
+                                panel(robot, rec, S.COLOR_NAMES[state['target']], stats)])
+            cv2.imshow(WIN, cv2.cvtColor(screen, cv2.COLOR_RGB2BGR))
+
+            # 30 Hz 유지: 남은 시간만큼 키 입력 대기
+            next_t += period
+            wait_ms = max(1, int((next_t - time.time()) * 1000))
+            if next_t < time.time() - period:      # 크게 밀렸으면 다시 맞춤
+                next_t = time.time()
+            key = cv2.waitKey(wait_ms) & 0xFF
+
+            n_loop += 1
+            if time.time() - t_fps >= 1.0:
+                stats['loop_fps'], n_loop, t_fps = n_loop / (time.time() - t_fps), 0, time.time()
+
             if key == ord('q') or window_closed(WIN):
                 break
-            if key == ord('s'):
-                os.makedirs(args.out, exist_ok=True)
-                path = os.path.join(args.out, time.strftime('real_%Y%m%d_%H%M%S.png'))
-                cv2.imwrite(path, cv2.cvtColor(frame, cv2.COLOR_RGB2BGR))
-                print(f'[real_view] 스냅샷: {path}')
+            elif key == ord('r'):
+                if rec.state == 'idle':
+                    if linked:
+                        rec.start()
+                    else:
+                        rec.msg = '리더·팔로워·카메라가 모두 연결돼야 녹화할 수 있음'
+                else:
+                    save(True)
+            elif key == ord('f'):
+                save(False)
+            elif key == ord('d'):
+                rec.discard()
+            elif key == ord('m') and rec.state == 'idle':
+                rec.mode = 'block' if rec.mode == 'full' else 'full'
+                rec.msg = f'모드: {"블럭 1개" if rec.mode == "block" else "블럭 4개"}'
+            elif key in (ord('1'), ord('2'), ord('3'), ord('4')) and rec.state == 'idle':
+                state['target'] = key - ord('1')
+                rec.msg = f'대상 색: {COLOR_KR[S.COLOR_NAMES[state["target"]]]}'
+            elif key == ord('s'):
+                os.makedirs(args.snap_dir, exist_ok=True)
+                path = os.path.join(args.snap_dir, time.strftime('real_%Y%m%d_%H%M%S.png'))
+                cv2.imwrite(path, cv2.cvtColor(screen, cv2.COLOR_RGB2BGR))
+                rec.msg = f'스냅샷: {os.path.basename(path)}'
     finally:
+        if rec.state != 'idle':       # 끝나지 않은 녹화는 저장하지 않음
+            rec.discard()
         for cam in cams.values():
             cam.close()
         cv2.destroyAllWindows()

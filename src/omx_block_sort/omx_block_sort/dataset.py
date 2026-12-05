@@ -7,7 +7,8 @@ episode_XXXX.hdf5
   /observations/images/top_depth (T, H, W) uint16 mm
   /observations/images/wrist     (T, H, W, 3) uint8
   /action                        (T, 6) float32  관절 목표 (리더 명령)
-  attrs: sim, seed, success, success_mask, colors, fps, cameras, source,
+  /timestamp                     (T,) float64    프레임 시각 (s, 첫 프레임 0) — 실제 로봇 녹화에만
+  attrs: sim(실제 로봇이면 False), seed, success, success_mask, colors, fps, cameras, source,
          mode(full|block), target_color(block 모드), block_init (4, 4: x, y, z=0, yaw, COLOR_NAMES 순)
 """
 import glob
@@ -38,6 +39,8 @@ def save_episode(path, buf, seed, mask, **extra_attrs):
             im.create_dataset(c, data=arr, chunks=(1, *arr.shape[1:]),
                               compression='gzip', compression_opts=4)
         f['action'] = np.asarray(buf['action'], np.float32)
+        if buf.get('t'):
+            f['timestamp'] = np.asarray(buf['t'], np.float64) - buf['t'][0]
 
 
 def episode_paths(out):
@@ -173,6 +176,8 @@ class Recorder:
             for c, img in obs['images'].items():
                 b['images'].setdefault(c, []).append(img)
             b['action'].append(np.array(cmd, dtype=np.float32))
+            if 'stamp' in obs:
+                b.setdefault('t', []).append(obs['stamp'])
 
     @property
     def confirm_pending(self):
