@@ -41,6 +41,7 @@ scripts/
   mock_leader.py     가짜 리더 (실제 리더 없이 teleop 시험용, 같은 토픽 발행)
   real_view.py       실제 로봇 보기 + 녹화: 상단·손목 USB 카메라 + 리더/팔로워 관절값 → HDF5
   dataset_viewer.py  녹화 확인: 영상 3개 + 관절 각도 그래프 재생, 잘못된 에피소드 휴지통
+  policy_run.py      정책 실행 UI: 실제 OMX(또는 --sim)에서 학습한 모델 실행·성공/실패 기록
   train_ui.py        모방학습 UI: 데이터셋 선택 → 경량 ACT 학습(손실 곡선) → 검증 에피소드에서 예측 확인
   view_sim.py        MuJoCo 뷰어만
   collect_demos.py   시연 수집 → HDF5
@@ -223,6 +224,23 @@ GPU 없는 노트북에서 돌릴 수 있게 원본 ACT를 줄인 버전 (`act_l
 
 속도 (4코어 CPU, 스레드 4): batch 32 약 0.6 s/스텝 → 3000 스텝 약 30분. 시뮬 80에피소드(2만 프레임) 메모리 약 1.5 GB.
 여기서 보는 오차는 **녹화된 상태를 그대로 넣었을 때**의 예측 오차(오프라인)라, 실제 성공률은 시뮬/로봇에서 정책을 돌려 봐야 안다.
+
+## 정책 실행 (policy_run.py)
+```bash
+# 터미널 1: 팔로워만 (리더 launch는 끔 — 같은 명령 토픽이라 충돌)
+ros2 launch open_manipulator_bringup omx_f_follower_ai.launch.py port_name:=/dev/ttyACM1
+# 터미널 2
+source /opt/ros/jazzy/setup.bash
+~/omx_logan_ws/.venv/bin/python scripts/policy_run.py          # 시뮬: --sim
+```
+- 명령은 `/leader/joint_trajectory`로 30 Hz (녹화 때 리더 명령과 같은 자리), 영상은 녹화와 같게 320×240으로 줄여 입력
+- 안전: 속도 제한(기본 1.0 rad/s), 학습 데이터 명령 범위 밖 차단, 팔 추종 오차 0.4 rad 1초 → 멈춤, 신호 끊김 → 멈춤,
+  시작 자세(시연 첫 프레임 평균) 근처에서만 실행, 같은 토픽에 다른 발행자(리더)가 있으면 실행 안 함
+- 키: `r` 실행 · `space` 정지 · `h` 시작 자세로 · `y` 성공 · `f` 실패 · `x` 판정 안 함 · `[ ]` 모델 · `q` 종료
+- 실행 방식: 시간 앙상블(매 프레임 추론, 추론 약 15 ms) / 덩어리 N프레임씩
+- 결과: `models/<모델>/eval.csv` (실제·시뮬 따로 집계), "실행 녹화" 켜면 `rollouts/<모델>/<real|sim>/`
+- 시뮬은 자동 판정(대상 블럭이 상자 안 + 홈 복귀 0.5초) + 자동 반복 평가
+- ⚠ 시뮬 데이터로만 학습한 모델은 실제 영상에서 동작 보장 없음 → 실제 시연(real_view.py) 수집 후 학습 권장
 
 ## 캘리브레이션이 필요한가?
 | 항목 | 시뮬(지금) | 실제 로봇 | 비고 |

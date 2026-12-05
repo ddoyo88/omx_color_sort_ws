@@ -83,6 +83,40 @@ class Canvas:
         return np.asarray(self.im).copy()
 
 
+class Screen:
+    """numpy 이미지에 cv2로 도형을 그리고, 한글 텍스트는 모아서 마지막에 Pillow로 한 번에."""
+
+    def __init__(self, w, h, bg=(245, 245, 245)):
+        self.img = np.full((h, w, 3), bg, np.uint8)
+        self.texts = []
+        self.buttons = []           # [(x0, y0, x1, y1, callback)]
+
+    def text(self, s, x, y, size=13, color=(40, 40, 40), bold=False, anchor='la'):
+        self.texts.append((s, x, y, size, color, bold, anchor))
+
+    def rect(self, x0, y0, x1, y1, color, fill=True):
+        cv2.rectangle(self.img, (int(x0), int(y0)), (int(x1), int(y1)), color, -1 if fill else 1)
+
+    def button(self, x0, y0, x1, y1, label, cb, color=(225, 225, 225), fg=(40, 40, 40), enabled=True, size=13):
+        if not enabled:
+            color, fg = (235, 235, 235), (170, 170, 170)
+        self.rect(x0, y0, x1, y1, color)
+        self.rect(x0, y0, x1, y1, (190, 190, 190), fill=False)
+        self.text(label, (x0 + x1) / 2, (y0 + y1) / 2, size, fg, anchor='mm')
+        if enabled:
+            self.buttons.append((x0, y0, x1, y1, cb))
+
+    def paste(self, img, x, y):
+        h, w = img.shape[:2]
+        self.img[y:y + h, x:x + w] = img
+
+    def finish(self):
+        c = Canvas(self.img)
+        for s, x, y, size, color, bold, anchor in self.texts:
+            c.text(s, x, y, size, color, bold, anchor)
+        return c.array()
+
+
 def depth_to_color(d, near=None, far=None):
     """uint16 mm → RGB 컬러맵 (가까울수록 따뜻한 색, 0=검정). 기본 범위: 바닥 ~ 바닥-25cm."""
     floor_mm = S.TOP_CAM_POS[2] * 1000

@@ -104,7 +104,11 @@ def compute_stats(episodes):
     q = np.concatenate([e['qpos'] for e in episodes])
     a = np.concatenate([e['action'] for e in episodes])
     return {'qpos_mean': q.mean(0), 'qpos_std': np.maximum(q.std(0), 1e-2),
-            'action_mean': a.mean(0), 'action_std': np.maximum(a.std(0), 1e-2)}
+            'action_mean': a.mean(0), 'action_std': np.maximum(a.std(0), 1e-2),
+            # 실행 때 안전 범위: 시연에서 나온 명령 범위 밖으로는 보내지 않음
+            'action_min': a.min(0), 'action_max': a.max(0),
+            # 시작 자세: 에피소드 첫 프레임 평균 (시연은 홈에서 시작)
+            'start_qpos': np.mean([e['qpos'][0] for e in episodes], 0)}
 
 
 def random_shift(x, pad):

@@ -1,0 +1,220 @@
+"""학습한 정책을 로봇(실제·시뮬)에서 실행하는 제어기 — ROS·UI와 무관한 공통 부분.
+
+매 제어 주기(30 Hz) tick(obs) → 보낼 관절 명령(6) 또는 None(아무것도 보내지 않음 = 마지막 명령 유지).
+
+안전장치 (실제 로봇 기준):
+  - 속도 제한: 명령이 한 주기에 max_vel/30 rad 이상 바뀌지 않음 (정책 출력이 튀어도 천천히 따라감)
+  - 범위 제한: 학습 데이터에 나온 명령 범위(+여유 0.05 rad) 밖으로는 보내지 않음
+  - 추종 오차: 팔 관절(그리퍼 제외)이 명령과 0.4 rad 넘게 1초 이상 벌어지면 멈춤 (충돌·걸림)
+  - 시작 조건: 팔이 시작 자세(시연 첫 프레임 평균) 근처일 때만 실행 — 학습 분포 밖에서 시작하지 않게
+"""
+import csv
+import os
+import threading
+import time
+from collections import deque
+
+import h5py
+import numpy as np
+
+from . import act_lite as A
+from . import scene as S
+
+RANGE_MARGIN = 0.05
+TRACK_ERR = 0.4
+TRACK_ERR_SEC = 1.0
+START_TOL = 0.25
+HOME_VEL = 0.5           # 시작 자세로 갈 때 속도 (rad/s)
+HISTORY = 6 * S.CTRL_HZ  # 그래프용 기록 (6초)
+
+
+def model_dirs(root):
+    out = []
+    if not os.path.isdir(root):
+        return out
+    for name in sorted(os.listdir(root), reverse=True):
+        d = os.path.join(root, name)
+        if os.path.exists(os.path.join(d, 'best.pt')):
+            out.append(d)
+    return out
+
+
+def _train_actions(meta):
+    """옛 체크포인트(범위·시작 자세 없음)용: 학습 에피소드에서 action·첫 qpos만 읽음."""
+    acts, starts = [], []
+    for p in meta.get('train_episodes', []):
+        try:
+            with h5py.File(p, 'r') as f:
+                acts.append(f['action'][:])
+                starts.append(f['observations/qpos'][0])
+        except OSError:
+            continue
+    return acts, starts
+
+
+def train_mode(meta):
+    """학습 데이터의 녹화 단위 (block | full) — 첫 학습 에피소드 attrs."""
+    for p in meta.get('train_episodes', [])[:1]:
+        try:
+            with h5py.File(p, 'r') as f:
+                return str(f.attrs.get('mode', 'full'))
+        except OSError:
+            pass
+    return 'full'
+
+
+def trained_on_real(meta):
+    """학습 데이터에 실제 로봇 에피소드가 있는지 (sim attrs 기준, 없으면 폴더 이름)."""
+    for p in meta.get('train_episodes', [])[:50]:
+        try:
+            with h5py.File(p, 'r') as f:
+                if not bool(f.attrs.get('sim', True)):
+                    return True
+        except OSError:
+            if 'real' in p:
+                return True
+    return False
+
+
+class Runner:
+    """state: idle(아무것도 안 보냄) | homing(시작 자세로) | running(정책 실행)."""
+
+    def __init__(self, model_dir, max_vel=1.0, exec_mode='ensemble', exec_steps=10):
+        self.model_dir = model_dir
+        self.name = os.path.basename(model_dir)
+        self.policy = A.Policy(os.path.join(model_dir, 'best.pt'), threads=2)
+        st = self.policy.stats
+        if 'action_min' not in st:
+            acts, starts = _train_actions(self.policy.meta)
+            if acts:
+                a = np.concatenate(acts)
+                st['action_min'], st['action_max'] = a.min(0), a.max(0)
+                st['start_qpos'] = np.mean(starts, 0)
+        self.lo = st['action_min'] - RANGE_MARGIN if 'action_min' in st else None
+        self.hi = st['action_max'] + RANGE_MARGIN if 'action_max' in st else None
+        self.start_pose = np.asarray(st.get('start_qpos', S.HOME_Q), np.float64)
+        self.mode = train_mode(self.policy.meta)
+        self.real_data = trained_on_real(self.policy.meta)
+        self.chunk = self.policy.cfg['chunk']
+        self.max_vel, self.exec_mode, self.exec_steps = max_vel, exec_mode, exec_steps
+        self.ensemble = A.TemporalEnsemble(self.chunk)
+        self.lock = threading.RLock()
+        self.state = 'idle'
+        self.cmd = None
+        self.queue = []
+        self.last_chunk = None       # (chunk, 6) — 지금 프레임에서 본 앞으로의 예측
+        self.t = 0                   # 실행 프레임 수
+        self.clipped = np.zeros(6, bool)
+        self.track_ticks = 0
+        self.infer_ms = 0.0
+        self.msg = ''
+        self.stop_reason = ''
+        self.hist = deque(maxlen=HISTORY)   # (qpos, cmd or None, running)
+
+    # ── 상태 전환 (UI·키에서 호출) ──
+    def near_start(self, qpos):
+        return float(np.abs(np.asarray(qpos)[:5] - self.start_pose[:5]).max()) < START_TOL
+
+    def start(self, qpos):
+        with self.lock:
+            if not self.near_start(qpos):
+                self.msg = '시작 자세에서 멀음 — 먼저 "시작 자세로" (h)'
+                return False
+            self.ensemble.reset()
+            self.queue, self.t, self.track_ticks = [], 0, 0
+            self.cmd = np.asarray(qpos, np.float64).copy()
+            self.stop_reason = ''
+            self.state, self.msg = 'running', '정책 실행 중'
+            return True
+
+    def go_start_pose(self, qpos):
+        with self.lock:
+            self.cmd = np.asarray(qpos, np.float64).copy()
+            self.state, self.msg = 'homing', '시작 자세로 이동 중'
+
+    def stop(self, reason='정지'):
+        with self.lock:
+            was = self.state
+            self.state = 'idle'
+            if was == 'running':
+                self.stop_reason = reason
+            self.msg = reason
+            return was
+
+    # ── 매 주기 ──
+    def tick(self, obs):
+        """obs: {'qpos': (6,), 'images': {'top','wrist': (H,W,3) RGB}} → 명령 (6,) 또는 None."""
+        with self.lock:
+            qpos = np.asarray(obs['qpos'], np.float64)
+            if self.state == 'idle':
+                self.hist.append((qpos, None, False))
+                return None
+            if self.state == 'homing':
+                target, vel = self.start_pose, HOME_VEL
+            else:
+                target, vel = self._policy_target(obs, qpos), self.max_vel
+                self.t += 1
+            if self.lo is not None:
+                clipped = np.clip(target, self.lo, self.hi)
+                self.clipped = np.abs(clipped - target) > 1e-6
+                target = clipped
+            step = vel / S.CTRL_HZ
+            self.cmd = self.cmd + np.clip(target - self.cmd, -step, step)
+
+            if self.state == 'homing' and np.abs(self.cmd - self.start_pose).max() < 1e-3 \
+                    and np.abs(qpos[:5] - self.start_pose[:5]).max() < 0.05:
+                self.state, self.msg = 'idle', '시작 자세 도착'
+            # 추종 오차 감시 (팔만, 그리퍼는 블럭을 쥐면 원래 오차가 남)
+            err = np.abs(self.cmd[:5] - qpos[:5]).max()
+            self.track_ticks = self.track_ticks + 1 if err > TRACK_ERR else 0
+            if self.track_ticks > TRACK_ERR_SEC * S.CTRL_HZ:
+                self.stop(f'추종 오차 {err:.2f} rad가 {TRACK_ERR_SEC:g}초 넘게 계속됨 — 멈춤 (걸림·충돌 확인)')
+                self.hist.append((qpos, None, False))
+                return None
+            self.hist.append((qpos, self.cmd.copy(), self.state == 'running'))
+            return self.cmd.copy()
+
+    def _policy_target(self, obs, qpos):
+        need = self.exec_mode == 'ensemble' or not self.queue
+        if need:
+            t0 = time.perf_counter()
+            chunk = self.policy.predict(obs['images'], qpos.astype(np.float32))
+            self.infer_ms = 0.9 * self.infer_ms + 0.1 * (time.perf_counter() - t0) * 1000 if self.infer_ms else \
+                (time.perf_counter() - t0) * 1000
+            self.last_chunk = chunk
+            if self.exec_mode == 'ensemble':
+                return self.ensemble(chunk)
+            self.queue = list(chunk[:self.exec_steps])
+        elif self.last_chunk is not None:
+            self.last_chunk = self.last_chunk[1:]
+        return self.queue.pop(0)
+
+
+class EvalLog:
+    """모델 폴더의 eval.csv: 실행마다 한 줄 (실제·시뮬 구분)."""
+    FIELDS = ['time', 'backend', 'success', 'sec', 'exec', 'max_vel', 'seed', 'target', 'note']
+
+    def __init__(self, model_dir):
+        self.path = os.path.join(model_dir, 'eval.csv')
+        self.rows = []
+        if os.path.exists(self.path):
+            with open(self.path) as f:
+                self.rows = list(csv.DictReader(f))
+
+    def add(self, **row):
+        row = {k: row.get(k, '') for k in self.FIELDS}
+        row['time'] = row['time'] or time.strftime('%Y-%m-%d %H:%M:%S')
+        new = not os.path.exists(self.path)
+        with open(self.path, 'a', newline='') as f:
+            w = csv.DictWriter(f, self.FIELDS)
+            if new:
+                w.writeheader()
+            w.writerow(row)
+        self.rows.append(row)
+
+    def tally(self, backend):
+        rs = [r for r in self.rows if r['backend'] == backend]
+        return sum(r['success'] in ('1', 1, True, 'True') for r in rs), len(rs)
+
+    def recent(self, n=6):
+        return self.rows[-n:][::-1]

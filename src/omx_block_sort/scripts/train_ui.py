@@ -27,7 +27,7 @@ import numpy as np
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
 from omx_block_sort import act_lite as A  # noqa: E402
 from omx_block_sort.dataset import list_episodes  # noqa: E402
-from omx_block_sort.ui import Canvas, window_closed  # noqa: E402
+from omx_block_sort.ui import Screen as _Screen, window_closed  # noqa: E402
 
 WIN = 'Block Sort - Imitation Learning'
 SW, SH = 1280, 800
@@ -51,40 +51,6 @@ BLUE = (40, 110, 220)
 ORANGE = (235, 130, 20)
 GREEN = (30, 140, 60)
 RED = (210, 50, 50)
-
-
-class Screen:
-    """numpy 이미지에 cv2로 도형을 그리고, 한글 텍스트는 모아서 마지막에 Pillow로 한 번에."""
-
-    def __init__(self):
-        self.img = np.full((SH, SW, 3), BG, np.uint8)
-        self.texts = []
-        self.buttons = []           # [(x0, y0, x1, y1, callback)]
-
-    def text(self, s, x, y, size=13, color=DARK, bold=False, anchor='la'):
-        self.texts.append((s, x, y, size, color, bold, anchor))
-
-    def rect(self, x0, y0, x1, y1, color, fill=True):
-        cv2.rectangle(self.img, (int(x0), int(y0)), (int(x1), int(y1)), color, -1 if fill else 1)
-
-    def button(self, x0, y0, x1, y1, label, cb, color=(225, 225, 225), fg=DARK, enabled=True, size=13):
-        if not enabled:
-            color, fg = (235, 235, 235), (170, 170, 170)
-        self.rect(x0, y0, x1, y1, color)
-        self.rect(x0, y0, x1, y1, (190, 190, 190), fill=False)
-        self.text(label, (x0 + x1) / 2, (y0 + y1) / 2, size, fg, anchor='mm')
-        if enabled:
-            self.buttons.append((x0, y0, x1, y1, cb))
-
-    def paste(self, img, x, y):
-        h, w = img.shape[:2]
-        self.img[y:y + h, x:x + w] = img
-
-    def finish(self):
-        c = Canvas(self.img)
-        for s, x, y, size, color, bold, anchor in self.texts:
-            c.text(s, x, y, size, color, bold, anchor)
-        return c.array()
 
 
 def dataset_dirs():
@@ -276,7 +242,7 @@ class App:
 
     # ── 그리기 ──
     def draw(self):
-        s = Screen()
+        s = _Screen(SW, SH, BG)
         s.rect(0, 0, SW, 40, (35, 35, 35))
         s.text('모방학습 — 경량 ACT (CPU)', 14, 20, 16, (255, 255, 255), bold=True, anchor='lm')
         s.text(self.status, SW - 14, 20, 13, (200, 230, 255), anchor='rm')
