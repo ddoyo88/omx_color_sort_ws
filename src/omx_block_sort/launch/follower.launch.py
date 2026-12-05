@@ -10,7 +10,7 @@
   ros2 launch ~/omx_logan_ws/src/omx_block_sort/launch/follower.launch.py port_name:=/dev/ttyACM1
 """
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument, GroupAction, IncludeLaunchDescription
+from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration, PathJoinSubstitution
 from launch_ros.actions import SetRemap
@@ -21,11 +21,11 @@ def generate_launch_description():
     # 전역 remap이 노드 자체 remap보다 먼저 적용됨 (첫 번째로 맞는 규칙 사용)
     return LaunchDescription([
         DeclareLaunchArgument('port_name', default_value='/dev/ttyACM1'),
-        GroupAction([
-            SetRemap(src='/arm_controller/joint_trajectory', dst='/follower/joint_trajectory'),
-            IncludeLaunchDescription(
-                PythonLaunchDescriptionSource(PathJoinSubstitution([
-                    FindPackageShare('open_manipulator_bringup'), 'launch', 'omx_f_follower_ai.launch.py'])),
-                launch_arguments={'port_name': LaunchConfiguration('port_name')}.items()),
-        ]),
+        # GroupAction으로 감싸면 원본이 나중에(이벤트 핸들러에서) 읽는 init_position 설정이 범위 밖이 되어 종료됨
+        #  → 최상위에 둠 (이 launch 파일 전체에 remap 적용)
+        SetRemap(src='/arm_controller/joint_trajectory', dst='/follower/joint_trajectory'),
+        IncludeLaunchDescription(
+            PythonLaunchDescriptionSource(PathJoinSubstitution([
+                FindPackageShare('open_manipulator_bringup'), 'launch', 'omx_f_follower_ai.launch.py'])),
+            launch_arguments={'port_name': LaunchConfiguration('port_name')}.items()),
     ])
