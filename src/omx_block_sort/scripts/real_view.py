@@ -31,7 +31,7 @@ import rclpy
 from rclpy.node import Node
 from rclpy.qos import qos_profile_sensor_data
 from sensor_msgs.msg import JointState
-from trajectory_msgs.msg import JointTrajectory
+from trajectory_msgs.msg import JointTrajectory, JointTrajectoryPoint
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
 from omx_block_sort import scene as S  # noqa: E402
@@ -43,7 +43,9 @@ COLOR_KR = {'red': '빨강', 'yellow': '노랑', 'blue': '파랑', 'green': '초
 COLOR_RGB = {'red': (215, 45, 45), 'yellow': (230, 185, 0), 'blue': (40, 90, 220), 'green': (35, 150, 65)}
 WIN = 'Block Sort - Real Robot'
 W, H = 640, 480
-PANEL_H = 230
+PANEL_H = 290
+SPEEDS = [0.3, 0.5, 0.8, 1.0, 1.5, 2.0, 3.0]   # 팔로워가 리더를 따라가는 최대 속도 (rad/s)
+GRIP_SPEED_X = 3.0                              # 그리퍼는 빨리 쥐어야 해서 몇 배 더 빠르게
 STALE_SEC = 0.5        # 관절 신호 끊김 판단
 CAM_STALE_SEC = 0.2    # 카메라 프레임이 이보다 오래되면 '지연 프레임'으로 셈
 
@@ -103,21 +105,58 @@ class Camera:
 
 
 class RobotListener(Node):
-    def __init__(self, leader_topic, follower_topic):
+    """리더·팔로워 관절값 + 중계: 리더 명령을 속도 제한해서 팔로워 명령 토픽으로 보냄 (리더 메시지마다, 약 100 Hz).
+    중계는 팔로워를 launch/follower.launch.py로 띄웠을 때(명령 토픽 /follower/joint_trajectory)만 의미가 있음."""
+
+    def __init__(self, leader_topic, follower_topic, relay_topic=None, max_vel=1.0):
         super().__init__('block_sort_real_view')
         self.lock = threading.Lock()
         self.leader, self.leader_t = None, 0.0
         self.follower, self.follower_vel, self.follower_t = None, None, 0.0
+        self.relay_topic, self.max_vel, self.follow = relay_topic, max_vel, True
+        self.cmd, self.cmd_t = None, 0.0          # 마지막으로 팔로워에 보낸 명령
+        self.pub = self.create_publisher(JointTrajectory, relay_topic, 10) if relay_topic else None
         self.create_subscription(JointTrajectory, leader_topic, self._on_leader, 10)
         self.create_subscription(JointState, follower_topic, self._on_follower, qos_profile_sensor_data)
+
+    def relay_connected(self):
+        """팔로워가 중계 토픽을 구독 중인지 (follower.launch.py로 띄웠는지)."""
+        return self.pub is not None and self.count_subscribers(self.relay_topic) > 0
+
+    def set_follow(self, on):
+        with self.lock:
+            self.follow, self.cmd = on, None      # 다시 켜면 팔로워 현재 자세부터 천천히
 
     def _on_leader(self, msg):
         if not msg.points:
             return
         m = dict(zip(msg.joint_names, msg.points[-1].positions))
-        if all(j in m for j in JOINTS):
-            with self.lock:
-                self.leader, self.leader_t = np.array([m[j] for j in JOINTS]), time.time()
+        if not all(j in m for j in JOINTS):
+            return
+        now = time.time()
+        with self.lock:
+            self.leader, self.leader_t = np.array([m[j] for j in JOINTS]), now
+            if self.pub is None or not self.follow or self.follower is None or now - self.follower_t > STALE_SEC:
+                self.cmd = None
+                return
+            if self.cmd is None:
+                self.cmd, self.cmd_t = self.follower.copy(), now
+            dt = min(now - self.cmd_t, 0.05)
+            step = np.full(len(JOINTS), self.max_vel * dt)
+            step[-1] *= GRIP_SPEED_X
+            self.cmd = self.cmd + np.clip(self.leader - self.cmd, -step, step)
+            self.cmd_t = now
+            cmd = self.cmd.copy()
+        out = JointTrajectory()
+        out.joint_names = list(JOINTS)
+        pt = JointTrajectoryPoint()
+        pt.positions = [float(v) for v in cmd]
+        out.points = [pt]
+        self.pub.publish(out)
+
+    def sent(self):
+        with self.lock:
+            return None if self.cmd is None else self.cmd.copy()
 
     def _on_follower(self, msg):
         m = dict(zip(msg.name, msg.position))
@@ -169,7 +208,7 @@ def tile(cam, frame, stamp, title):
     return c.array()
 
 
-def panel(robot, rec, target, stats, buttons):
+def panel(robot, rec, target, stats, buttons, relay):
     """buttons: 마우스 영역 [(x0, y0, x1, y1, 이름)] — 화면 좌표(패널은 카메라 아래 y=H부터)를 채워 넣음."""
     leader, lt, follower, _, ft = robot
     now = time.time()
@@ -181,6 +220,12 @@ def panel(robot, rec, target, stats, buttons):
     c.text('팔로워', 160, 14, 14, (20, 120, 40) if f_ok else (200, 40, 40), bold=True, anchor='lm')
     c.text('연결됨' if f_ok else '신호 없음', 214, 14, 13, (60, 60, 60), anchor='lm')
     c.text(f'화면 {stats["loop_fps"]:4.1f} Hz', 320, 14, 13, (90, 90, 90), anchor='lm')
+    if relay['connected']:
+        c.text('중계: 리더 → 속도 제한 → 팔로워' if relay['follow'] else '팔로워 따라가기 꺼짐 (제자리)',
+               440, 14, 13, (20, 120, 40) if relay['follow'] else (200, 120, 0), anchor='lm')
+    else:
+        c.text('팔로워가 리더를 직접 따라감 (속도 조절 불가 — launch/follower.launch.py로 띄우면 가능)',
+               440, 14, 12, (200, 120, 0), anchor='lm')
 
     # 오른쪽 위: 녹화 상태
     unit = '블럭 1개' if rec.mode == 'block' else '블럭 4개'
@@ -245,8 +290,46 @@ def panel(robot, rec, target, stats, buttons):
             e = leader[k] - follower[k]
             col = (200, 40, 40) if abs(e) > 0.2 else (200, 130, 0) if abs(e) > 0.05 else (20, 120, 40)
             c.text(f'{e:+.3f}', x, y0 + 3 * rowh, 14, col, bold=True, anchor='lm')
-    c.text('r 녹화 시작 / 성공 저장   f 실패 저장   d 버리기   m 4개↔1개   1–4 대상 색   s 스냅샷   q 종료',
-           x0, PANEL_H - 16, 13, (80, 80, 80), anchor='lm')
+
+    # 녹화 버튼 (키와 같음)
+    def btn(x0_, x1_, label, act, fill, fg=(255, 255, 255), on=True):
+        y0_, y1_ = 206, 250
+        if not on:
+            fill, fg = (232, 232, 232), (170, 170, 170)
+        c.rect(x0_, y0_, x1_, y1_, fill=fill, outline=(170, 170, 170), radius=6)
+        c.text(label, (x0_ + x1_) / 2, (y0_ + y1_) / 2, 15, fg, bold=True, anchor='mm')
+        if on:
+            buttons.append((x0_, H + y0_, x1_, H + y1_, act))
+    linked = stats.get('linked', False)
+    if rec.state == 'idle':
+        btn(12, 200, '● 녹화 시작 (r)', ('key', ord('r')), (210, 50, 50), on=linked)
+    elif rec.state == 'countdown':
+        btn(12, 200, '취소 (d)', ('key', ord('d')), (230, 130, 0))
+    else:
+        btn(12, 200, '■ 성공 저장 (r)', ('key', ord('r')), (40, 140, 70))
+    rec_on = rec.state == 'recording'
+    btn(208, 340, '실패 저장 (f)', ('key', ord('f')), (200, 110, 60), on=rec_on)
+    btn(348, 470, '버리기 (d)', ('key', ord('d')), (150, 150, 150), on=rec.state != 'idle')
+    if not linked and rec.state == 'idle':
+        c.text('리더·팔로워·카메라가 모두 연결돼야 녹화 가능', 480, 228, 12, (200, 40, 40), anchor='lm')
+
+    # 속도 · 따라가기 (중계 모드에서만)
+    sx = 882
+    if relay['connected']:
+        c.text('팔로워 속도', sx, 228, 13, (40, 40, 40), bold=True, anchor='lm')
+        for x0_, x1_, lab, d in ((sx + 82, sx + 110, '◀', -1), (sx + 200, sx + 228, '▶', 1)):
+            c.rect(x0_, 214, x1_, 242, fill=(225, 225, 225), outline=(170, 170, 170))
+            c.text(lab, (x0_ + x1_) / 2, 228, 13, (40, 40, 40), anchor='mm')
+            buttons.append((x0_, H + 214, x1_, H + 242, ('speed', d)))
+        c.text(f'{relay["max_vel"]:g} rad/s', sx + 155, 228, 14, (40, 40, 40), bold=True, anchor='mm')
+        fx0, fx1 = sx + 236, 2 * W - 12
+        on = relay['follow']
+        c.rect(fx0, 214, fx1, 242, fill=(200, 235, 205) if on else (250, 215, 180), outline=(170, 170, 170), radius=4)
+        c.text('따라가기 켬 (p)' if on else '따라가기 꺼짐 (p)', (fx0 + fx1) / 2, 228, 13, (40, 40, 40), anchor='mm')
+        buttons.append((fx0, H + 214, fx1, H + 242, ('key', ord('p'))))
+
+    c.text('r 녹화 시작 / 성공 저장   f 실패 저장   d 버리기   m 4개↔1개   1–4 대상 색   p 따라가기 켬/끔   '
+           's 스냅샷   q 종료', x0, PANEL_H - 16, 13, (80, 80, 80), anchor='lm')
     return c.array()
 
 
@@ -256,6 +339,9 @@ def main():
     ap.add_argument('--wrist', default='Innomaker', help='손목 카메라 by-id 이름 일부 또는 video 번호')
     ap.add_argument('--leader-topic', default='/leader/joint_trajectory')
     ap.add_argument('--follower-topic', default='/joint_states')
+    ap.add_argument('--relay-topic', default='/follower/joint_trajectory',
+                    help='팔로워 명령 토픽 (launch/follower.launch.py). 팔로워가 구독할 때만 중계')
+    ap.add_argument('--max-vel', type=float, default=1.0, help='팔로워 속도 제한 rad/s (중계 모드)')
     ap.add_argument('--mode', choices=('full', 'block'), default='block', help='녹화 단위: 블럭 1개(색별, 기본) / 4개')
     ap.add_argument('--rec-size', default='320x240', help='저장 이미지 크기 (시뮬 데이터와 같게 320x240)')
     ap.add_argument('--out', default=os.path.expanduser('~/omx_logan_ws/datasets/block_sort_real'))
@@ -268,13 +354,14 @@ def main():
         print(f'[real_view] {k}: {cam.path}', flush=True)
 
     rclpy.init()
-    listener = RobotListener(args.leader_topic, args.follower_topic)
+    listener = RobotListener(args.leader_topic, args.follower_topic, args.relay_topic, args.max_vel)
     threading.Thread(target=rclpy.spin, args=(listener,), daemon=True).start()
 
     rec = Recorder(args.out, source='leader_teleop_real')
     rec.mode, rec.auto_save, rec.auto_new_layout = args.mode, False, False
     state = {'target': 0}
     stats = {'loop_fps': 0.0, 'stale': 0}
+    relay = {'connected': False, 'checked': 0.0, 'follow': True, 'max_vel': args.max_vel}
 
     def begin_meta():
         stats['stale'] = 0
@@ -327,6 +414,10 @@ def main():
             linked = (leader is not None and follower is not None
                       and now - lt < STALE_SEC and now - ft < STALE_SEC
                       and all(f is not None for f, _ in frames.values()))
+            stats['linked'] = linked
+            if now - relay['checked'] > 1.0:          # 팔로워가 중계 토픽을 받는지 (1초마다 확인)
+                relay['connected'], relay['checked'] = listener.relay_connected(), now
+            relay['follow'], relay['max_vel'] = listener.follow, listener.max_vel
             if rec.state != 'idle':
                 if linked:
                     if any(now - st > CAM_STALE_SEC for _, st in frames.values()) and rec.recording:
@@ -335,7 +426,9 @@ def main():
                            'images': {k: cv2.resize(f, (rw, rh), interpolation=cv2.INTER_AREA)
                                       for k, (f, _) in frames.items()},
                            'stamp': now}
-                    rec.tick(obs, leader)
+                    # action = 이번 프레임에 팔로워에 보낸 명령 (중계 모드면 속도 제한된 값, 아니면 리더 명령)
+                    sent = listener.sent() if relay['connected'] else None
+                    rec.tick(obs, sent if sent is not None else leader)
                 elif rec.recording:
                     rec.msg = '리더/팔로워/카메라 신호 없음 — 이 동안은 기록하지 않음'
 
@@ -344,7 +437,7 @@ def main():
                 top = target_badge(top, S.COLOR_NAMES[state['target']], rec)
             wrist = tile(cams['wrist'], *frames['wrist'], '손목 카메라 (실제)')
             screen = np.vstack([np.hstack([top, wrist]),
-                                panel(robot, rec, S.COLOR_NAMES[state['target']], stats, buttons)])
+                                panel(robot, rec, S.COLOR_NAMES[state['target']], stats, buttons, relay)])
             cv2.imshow(WIN, cv2.cvtColor(screen, cv2.COLOR_RGB2BGR))
 
             # 30 Hz 유지: 남은 시간만큼 키 입력 대기
@@ -366,6 +459,12 @@ def main():
                     key = ord('1') + i
                 elif act == 'mode':
                     key = ord('m')
+                elif act == 'key':
+                    key = i
+                elif act == 'speed':
+                    k = min(range(len(SPEEDS)), key=lambda j: abs(SPEEDS[j] - listener.max_vel))
+                    listener.max_vel = SPEEDS[int(np.clip(k + i, 0, len(SPEEDS) - 1))]
+                    rec.msg = f'팔로워 속도 {listener.max_vel:g} rad/s'
             if key == ord('q') or window_closed(WIN):
                 break
             elif key == ord('r'):
@@ -386,6 +485,10 @@ def main():
             elif key in (ord('1'), ord('2'), ord('3'), ord('4')) and rec.state == 'idle':
                 state['target'] = key - ord('1')
                 rec.msg = f'대상 색: {COLOR_KR[S.COLOR_NAMES[state["target"]]]}'
+            elif key == ord('p') and relay['connected']:
+                listener.set_follow(not listener.follow)
+                rec.msg = '따라가기 켬 — 팔로워가 지금 자세에서 리더 쪽으로 천천히' if listener.follow \
+                    else '따라가기 끔 — 팔로워 제자리 (리더를 자유롭게 옮겨도 됨)'
             elif key == ord('s'):
                 os.makedirs(args.snap_dir, exist_ok=True)
                 path = os.path.join(args.snap_dir, time.strftime('real_%Y%m%d_%H%M%S.png'))

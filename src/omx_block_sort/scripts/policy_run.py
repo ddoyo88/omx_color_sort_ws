@@ -2,15 +2,16 @@
 """학습한 정책(경량 ACT) 실행 UI — 실제 OMX 또는 MuJoCo 시뮬.
 
 실제 로봇:
-  터미널 1 (팔로워만! 리더 launch는 끔 — 같은 토픽에 명령을 보내 정책과 충돌):
-    ros2 launch open_manipulator_bringup omx_f_follower_ai.launch.py port_name:=/dev/ttyACM1
+  터미널 1 (팔로워, 명령 토픽 /follower/joint_trajectory — 리더를 켜 둬도 충돌 없음):
+    ros2 launch ~/omx_logan_ws/src/omx_block_sort/launch/follower.launch.py port_name:=/dev/ttyACM1
+    (ROBOTIS 원본 omx_f_follower_ai.launch.py로 띄웠다면 리더 launch는 꺼야 함 — 같은 토픽)
   터미널 2:
     source /opt/ros/jazzy/setup.bash
     ~/omx_logan_ws/.venv/bin/python scripts/policy_run.py
 시뮬 (실제 로봇 전에 같은 화면·같은 제어기로 확인):
     ~/omx_logan_ws/.venv/bin/python scripts/policy_run.py --sim
 
-명령은 /leader/joint_trajectory로 보낸다 (팔로워 launch가 arm_controller 입력으로 연결해 둔 토픽 = 녹화 때 리더 명령과 같은 자리).
+명령 토픽은 자동 선택: 팔로워가 /follower/joint_trajectory를 받으면 그쪽, 아니면 /leader/joint_trajectory.
 키: r 실행 · space 정지 · h 시작 자세로 · y 성공 · f 실패 · x 판정 안 함 · [ ] 모델 · q 종료
 결과는 models/<모델>/eval.csv에 쌓이고, "실행 녹화"를 켜면 rollouts/<모델>/<real|sim>/episode_*.hdf5로 저장.
 """
@@ -78,8 +79,13 @@ class RealIO:
                     self.qv = np.array([v.get(j, 0.0) for j in JOINTS])
                     self.qt = time.time()
         self.node.create_subscription(JointState, args.follower_topic, on_js, qos_profile_sensor_data)
-        self.pub = self.node.create_publisher(JointTrajectory, self.topic, 10)
         threading.Thread(target=rclpy.spin, args=(self.node,), daemon=True).start()
+        if self.topic == 'auto':       # launch/follower.launch.py면 /follower/..., ROBOTIS 원본이면 /leader/...
+            time.sleep(1.0)
+            self.topic = '/follower/joint_trajectory' \
+                if self.node.count_subscribers('/follower/joint_trajectory') else '/leader/joint_trajectory'
+        print(f'[policy_run] 명령 토픽: {self.topic}', flush=True)
+        self.pub = self.node.create_publisher(JointTrajectory, self.topic, 10)
 
     def read(self):
         """→ (obs 또는 None, 문제 설명)."""
@@ -248,7 +254,7 @@ class Session:
     def can_command(self):
         n = self.io.other_publishers()
         if n:
-            self.status = f'다른 노드 {n}개가 같은 명령 토픽에 발행 중 (리더 launch?) — 끄고 다시'
+            self.status = f'다른 노드 {n}개가 같은 명령 토픽에 발행 중 (리더 launch 또는 real_view) — 끄고 다시'
             return False
         if self.obs is None:
             self.status = f'시작 불가: {self.why}'
@@ -665,7 +671,7 @@ def main():
     ap.add_argument('--sim', action='store_true', help='실제 로봇 대신 MuJoCo 시뮬')
     ap.add_argument('--top', default='SNAP_U2')
     ap.add_argument('--wrist', default='Innomaker')
-    ap.add_argument('--cmd-topic', default='/leader/joint_trajectory')
+    ap.add_argument('--cmd-topic', default='auto', help='auto: 팔로워가 /follower/joint_trajectory를 받으면 그쪽')
     ap.add_argument('--follower-topic', default='/joint_states')
     ap.add_argument('--max-vel', type=float, default=1.0, help='명령 최대 속도 rad/s')
     ap.add_argument('--limit', type=float, default=None, help='제한 시간 s (기본: 블럭 1개 20, 4개 60)')

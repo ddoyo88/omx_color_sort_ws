@@ -117,9 +117,10 @@ cd ~/omx_logan_ws/src/omx_block_sort
 ```bash
 # 터미널 1: 리더
 ros2 launch open_manipulator_bringup omx_l_leader_ai.launch.py port_name:=/dev/ttyACM0
-# 터미널 2: 실제 팔로워 (arm_controller가 /leader/joint_trajectory를 직접 받음)
-#   ⚠ 시작하자마자 리더 자세로 이동 (모터 Profile Velocity 50 ≈ 1.2 rad/s) → 리더를 팔로워와 비슷한 자세로 두고 실행
-ros2 launch open_manipulator_bringup omx_f_follower_ai.launch.py port_name:=/dev/ttyACM1
+# 터미널 2: 실제 팔로워 — 명령 토픽을 /follower/joint_trajectory로 바꾼 launch (~/omx_ws 원본은 그대로 include)
+#   real_view.py가 리더 명령을 속도 제한해서 중계 → real_view를 켜기 전엔 팔로워가 움직이지 않음
+ros2 launch ~/omx_logan_ws/src/omx_block_sort/launch/follower.launch.py port_name:=/dev/ttyACM1
+#   (ROBOTIS 원본 omx_f_follower_ai.launch.py도 됨: 팔로워가 리더를 직접 따라가고, 속도 조절은 안 됨)
 # 터미널 3: 실제 카메라 + 관절값 화면
 source /opt/ros/jazzy/setup.bash
 cd ~/omx_logan_ws/src/omx_block_sort
@@ -139,7 +140,9 @@ cd ~/omx_logan_ws/src/omx_block_sort
 ### 실제 로봇 녹화
 | 키 | 동작 |
 |---|---|
-| `r` | 녹화 시작 (3초 카운트다운) / 한 번 더 누르면 **성공**으로 저장 |
+| `r` / **● 녹화 시작** 버튼 | 녹화 시작 (3초 카운트다운) / 한 번 더 누르면 **성공**으로 저장 (실제는 자동 판정 없음) |
+| `p` / **따라가기** 버튼 | 팔로워 따라가기 켬/끔 (끄면 제자리, 다시 켜면 지금 자세에서 천천히) |
+| **팔로워 속도 ◀ ▶** | 0.3–3.0 rad/s (그리퍼는 3배). 녹화 `action` = 속도 제한된 실제 보낸 명령 |
 | `f` | **실패**로 저장 |
 | `d` | 버리기 (카운트다운 중이면 취소) |
 | `m` | 블럭 1개(기본) ↔ 4개 모드 (대기 중에만) |
@@ -231,8 +234,8 @@ GPU 없는 노트북에서 돌릴 수 있게 원본 ACT를 줄인 버전 (`act_l
 
 ## 정책 실행 (policy_run.py)
 ```bash
-# 터미널 1: 팔로워만 (리더 launch는 끔 — 같은 명령 토픽이라 충돌)
-ros2 launch open_manipulator_bringup omx_f_follower_ai.launch.py port_name:=/dev/ttyACM1
+# 터미널 1: 팔로워 (follower.launch.py면 리더를 켜 둬도 됨, 원본 launch면 리더 끄기)
+ros2 launch ~/omx_logan_ws/src/omx_block_sort/launch/follower.launch.py port_name:=/dev/ttyACM1
 # 터미널 2
 source /opt/ros/jazzy/setup.bash
 ~/omx_logan_ws/.venv/bin/python scripts/policy_run.py          # 시뮬: --sim
