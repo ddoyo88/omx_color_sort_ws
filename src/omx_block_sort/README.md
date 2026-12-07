@@ -155,7 +155,7 @@ cd ~/omx_logan_ws/src/omx_block_sort
   색 순서가 고정이면 모델이 "몇 번째인지"로 색을 외워 버려 원하는 색을 지정할 수 없음 → 무작위 + 색을 모델 입력으로 줌
 - **시작 자세 검사 (`--rest-tol 0.35`)**: 팔로워가 접힌 자세(`REST_Q`, 실측값)에서 0.35 rad 넘게 떨어져 있으면 녹화 시작 안 함
 - **Excel 보고서 (`--excel`, 기본)**: 저장할 때마다 `report/<데이터셋>/<에피소드>/report.xlsx` (팀 OMX 모니터와 같은 양식).
-  팀 저장소 `subOmx/src/monitor`의 보고서 코드를 `tools/team_monitor/`에 복사해 두어야 함 (저장소엔 넣지 않음).
+  보고서 코드는 팀 저장소 `subOmx/src/monitor` 사본 `tools/team_monitor/` (수정 없음, 출처·갱신 방법 `SOURCE.txt`).
   부하·전류는 `follower.launch.py telemetry:=true`(기본)의 `/dynamic_joint_states`
   (ID11–13 Present Load %, ID14–16 Present Current mA·전압·온도 — 팀 패치를 적용한 `config/omx_f_telemetry.ros2_control.xacro`)
 

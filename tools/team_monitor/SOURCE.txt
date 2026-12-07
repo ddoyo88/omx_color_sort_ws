@@ -1,0 +1,9 @@
+팀 OMX 모니터 보고서 코드 사본 — 수정하지 않은 원본 그대로.
+출처: https://github.com/devjunsang/omx-workspace  subOmx/src/monitor
+커밋: origin/main 47d9f007 (2026-12-07), 작성: 홍솔빈 · devjunsang (OMX 팀)
+이 저장소에서 쓰는 곳: src/omx_block_sort/omx_block_sort/team_report.py
+  (motor_telemetry.decode / load_percent, session_report.export_session 으로 녹화마다 report.xlsx 생성)
+새 버전으로 바꾸기:
+  git clone --depth 1 https://github.com/devjunsang/omx-workspace /tmp/omx-workspace
+  rsync -a --delete --exclude SOURCE.txt /tmp/omx-workspace/subOmx/src/monitor/ tools/team_monitor/
+  → 이 파일의 커밋 줄 갱신

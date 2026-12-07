@@ -27,11 +27,9 @@ git clone https://github.com/ddoyo88/omx_logan_ws.git ~/omx_logan_ws
 sudo apt install ros-jazzy-rmw-cyclonedds-cpp v4l-utils
 python3 -m venv ~/omx_logan_ws/.venv
 ~/omx_logan_ws/.venv/bin/pip install -r ~/omx_logan_ws/src/omx_block_sort/requirements.txt
-# (3) Excel 보고서를 쓰려면: 팀 모니터 보고서 코드를 tools/team_monitor 에 복사
-#     (팀 저장소 devjunsang/omx-workspace 의 subOmx/src/monitor, 이 저장소엔 넣지 않음)
-git clone --depth 1 https://github.com/devjunsang/omx-workspace /tmp/omx-workspace
-cp -r /tmp/omx-workspace/subOmx/src/monitor ~/omx_logan_ws/tools/team_monitor
-#     없으면 Excel만 안 만들어지고 녹화는 그대로 됨 (--no-excel 로 꺼도 됨)
+# (3) Excel 보고서: 팀 모니터 보고서 코드가 tools/team_monitor 에 들어 있음 (출처 SOURCE.txt)
+#     필요한 패키지는 (2)의 requirements.txt 에 포함 (xlsxwriter). 따로 할 일 없음
+#     → real_view.py 가 저장할 때마다 report/<데이터셋>/<에피소드>/report.xlsx 를 만든다 (끄려면 --no-excel)
 ```
 
 ## 3. 장치 연결 확인
@@ -103,6 +101,11 @@ ros2 launch launch/follower.launch.py \
 | `datasets/<데이터셋>/episode_XXXX.hdf5` | 학습 원본: 상단·손목 영상(320×240) + 팔로워 관절(qpos·qvel) + 명령(action), 30 Hz. attrs `target_color`, `success` |
 | `report/<데이터셋>/episode_XXXX/report.xlsx` | 팀 모니터 양식 Excel (관절 상태·조작 명령·부하·전류·모터 원본) |
 | `report/<데이터셋>/episode_XXXX/` | `telemetry.jsonl`, `frames.jsonl`, `hand.mp4`(손목), `top.mp4`(상단) |
+
+Excel 시트: 요약 · 시간 탐색 · 관절 상태 · 조작 명령 · 부하 데이터(ID11–13 %) · 모터 요약 · 모터 원본 · 전류 데이터(ID14–16 mA) · 시간축 데이터.
+부하·전류가 비어 있으면: 팔로워를 `telemetry:=true`(기본)로 켰는지, `ros2 topic hz /dynamic_joint_states` 가 약 100 Hz인지 확인.
+그래도 비면 예전 팔로워 launch 의 `robot_state_publisher` 가 남아 있는 것 → 팔로워 launch 를 모두 끄고 다시 켬.
+녹화 화면 터미널에 `[real_view] 보고서: …report.xlsx (모터 기록 N개)` 가 찍히면 정상.
 
 - 녹화 확인: `~/omx_logan_ws/.venv/bin/python scripts/dataset_viewer.py ~/omx_logan_ws/datasets/<데이터셋>`
 - 데이터·보고서는 용량이 커서 이 저장소에 올리지 않는다 (`.gitignore`). 공유는 외장 디스크·클라우드로.
