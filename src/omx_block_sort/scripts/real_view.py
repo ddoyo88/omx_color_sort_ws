@@ -20,6 +20,7 @@
 import argparse
 import glob
 import os
+import random
 import subprocess
 import sys
 import threading
@@ -35,7 +36,8 @@ from trajectory_msgs.msg import JointTrajectory, JointTrajectoryPoint
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
 from omx_block_sort import scene as S  # noqa: E402
-from omx_block_sort.dataset import Recorder  # noqa: E402
+from omx_block_sort.dataset import Recorder, episode_paths  # noqa: E402
+from omx_block_sort import team_report  # noqa: E402
 from omx_block_sort.ui import Canvas, window_closed  # noqa: E402
 
 JOINTS = ('joint1', 'joint2', 'joint3', 'joint4', 'joint5', 'gripper_joint_1')
@@ -48,6 +50,8 @@ SPEEDS = [0.3, 0.5, 0.8, 1.0, 1.5, 2.0, 3.0]   # 팔로워가 리더를 따라�
 GRIP_SPEED_X = 3.0                              # 그리퍼는 빨리 쥐어야 해서 몇 배 더 빠르게
 STALE_SEC = 0.5        # 관절 신호 끊김 판단
 CAM_STALE_SEC = 0.2    # 카메라 프레임이 이보다 오래되면 '지연 프레임'으로 셈
+# 접힌 자세(시작·끝): block_sort_real_v3 시연 끝 프레임 평균 근처 (joint1–5, rad). 실측값 기준, 공식 값 아님.
+REST_Q = np.array([0.05, -1.85, 1.56, 1.62, 0.0])
 
 
 def find_cam(pattern):
@@ -345,6 +349,12 @@ def main():
     ap.add_argument('--mode', choices=('full', 'block'), default='block', help='녹화 단위: 블럭 1개(색별, 기본) / 4개')
     ap.add_argument('--rec-size', default='320x240', help='저장 이미지 크기 (시뮬 데이터와 같게 320x240)')
     ap.add_argument('--out', default=os.path.expanduser('~/omx_logan_ws/datasets/block_sort_real'))
+    ap.add_argument('--random-target', action=argparse.BooleanOptionalAction, default=True,
+                    help='블럭 1개 모드 대상 색: 4색을 섞은 묶음에서 하나씩 (성공 저장마다 다음 색, 실패면 같은 색)')
+    ap.add_argument('--rest-tol', type=float, default=0.35,
+                    help='녹화 시작 조건: 팔로워가 접힌 자세(REST_Q)에서 이 값(rad) 안일 때만. 0이면 검사 안 함')
+    ap.add_argument('--excel', action=argparse.BooleanOptionalAction, default=True,
+                    help='저장할 때마다 팀 모니터 양식 Excel 보고서 생성 (report/<데이터셋>/<에피소드>/report.xlsx)')
     ap.add_argument('--snap-dir', default=os.path.expanduser('~/omx_logan_ws/snapshots'))
     args = ap.parse_args()
     rw, rh = (int(v) for v in args.rec_size.split('x'))
@@ -355,11 +365,25 @@ def main():
 
     rclpy.init()
     listener = RobotListener(args.leader_topic, args.follower_topic, args.relay_topic, args.max_vel)
+    motor = None
+    if args.excel and team_report.available():
+        from control_msgs.msg import DynamicJointState
+        motor = team_report.MotorLog()
+        listener.create_subscription(DynamicJointState, '/dynamic_joint_states', motor.on_msg, 10)
+    elif args.excel:
+        print(f'[real_view] 팀 보고서 코드 없음 ({team_report.TEAM_DIR}) — 보고서 안 만듦', flush=True)
     threading.Thread(target=rclpy.spin, args=(listener,), daemon=True).start()
 
     rec = Recorder(args.out, source='leader_teleop_real')
     rec.mode, rec.auto_save, rec.auto_new_layout = args.mode, False, False
-    state = {'target': 0}
+    rec.use_countdown = False      # r 누르면 바로 녹화 (접힌 자세에서 출발하는 장면부터 저장)
+    bag = []
+
+    def next_color():
+        if not bag:
+            bag.extend(random.sample(range(len(S.COLOR_NAMES)), len(S.COLOR_NAMES)))
+        return bag.pop()
+    state = {'target': next_color() if args.random_target else 0}
     stats = {'loop_fps': 0.0, 'stale': 0}
     relay = {'connected': False, 'checked': 0.0, 'follow': True, 'max_vel': args.max_vel}
 
@@ -386,8 +410,24 @@ def main():
         else:
             mask[:] = success
         rec.meta['stale_frames'] = stats['stale']
-        if rec.save(-1, mask) and rec.mode == 'block' and success:   # 다음 색으로
-            state['target'] = (state['target'] + 1) % len(S.COLOR_NAMES)
+        ts = rec.buf.get('t') if (rec.recording and rec.buf) else None
+        t0, t1 = (ts[0], ts[-1]) if ts else (None, None)
+        saved = rec.save(-1, mask)
+        if saved and motor is not None and t0 is not None:
+            # 팀 모니터와 같은 Excel 보고서 → report/<데이터셋>/<에피소드>/report.xlsx (화면이 멈추지 않게 뒤에서)
+            path = episode_paths(rec.out)[-1]
+            mev = motor.between(int(t0 * 1e9), int(t1 * 1e9) + 50_000_000)
+
+            def _report(path=path, mev=mev, t0=t0):
+                try:
+                    out = team_report.build(path, mev, t0)
+                    print(f'[real_view] 보고서: {out} (모터 기록 {len(mev)}개)', flush=True)
+                except Exception as e:  # noqa: BLE001 — 보고서 실패해도 HDF5 원본은 이미 저장됨
+                    print(f'[real_view] 보고서 실패 {path}: {e!r}', flush=True)
+            threading.Thread(target=_report, daemon=True).start()
+        if saved and rec.mode == 'block' and success:   # 다음 색으로
+            state['target'] = next_color() if args.random_target else (state['target'] + 1) % len(S.COLOR_NAMES)
+            rec.msg += f'  · 다음 대상: {COLOR_KR[S.COLOR_NAMES[state["target"]]]}'
 
     cv2.namedWindow(WIN, cv2.WINDOW_AUTOSIZE)
     buttons = []
@@ -469,7 +509,10 @@ def main():
                 break
             elif key == ord('r'):
                 if rec.state == 'idle':
-                    if linked:
+                    far = float(np.abs(follower[:5] - REST_Q).max()) if follower is not None else 9.0
+                    if linked and args.rest_tol > 0 and far > args.rest_tol:
+                        rec.msg = f'접힌 자세에서 멀음 ({far:.2f} rad) — 팔을 접힌 자세로 두고 다시 r'
+                    elif linked:
                         rec.start()
                     else:
                         rec.msg = '리더·팔로워·카메라가 모두 연결돼야 녹화할 수 있음'

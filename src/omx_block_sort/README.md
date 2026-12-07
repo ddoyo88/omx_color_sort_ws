@@ -138,20 +138,26 @@ cd ~/omx_logan_ws/src/omx_block_sort
 `CAP_PROP_BUFFERSIZE=1`은 쓰지 않음 (버퍼 1개면 15 fps로 떨어짐, 지연은 읽기 스레드가 최신 프레임만 보관해서 해결).
 
 ### 실제 로봇 녹화
+처음 해 보는 사람용 단계별 안내: [docs/DATA_COLLECTION.md](docs/DATA_COLLECTION.md)
+
 | 키 | 동작 |
 |---|---|
-| `r` / **● 녹화 시작** 버튼 | 녹화 시작 (3초 카운트다운) / 한 번 더 누르면 **성공**으로 저장 (실제는 자동 판정 없음) |
+| `r` / **● 녹화 시작** 버튼 | 바로 녹화 시작 (카운트다운 없음, 팔로워가 접힌 자세 근처일 때만) / 한 번 더 누르면 **성공**으로 저장 |
 | `p` / **따라가기** 버튼 | 팔로워 따라가기 켬/끔 (끄면 제자리, 다시 켜면 지금 자세에서 천천히) |
 | **팔로워 속도 ◀ ▶** | 0.3–3.0 rad/s (그리퍼는 3배). 녹화 `action` = 속도 제한된 실제 보낸 명령 |
-| `f` | **실패**로 저장 |
-| `d` | 버리기 (카운트다운 중이면 취소) |
+| `f` | **실패**로 저장 (대상 색 유지) |
+| `d` | 버리기 |
 | `m` | 블럭 1개(기본) ↔ 4개 모드 (대기 중에만) |
-| `1`–`4` | 블럭 1개 모드 대상 색 (빨·노·파·초). 성공 저장하면 다음 색으로 넘어감 |
-
-- **색별 수집 (기본 블럭 1개 모드)**: 패널 오른쪽 색 버튼(클릭 또는 `1`–`4`)으로 대상 선택, 버튼에 색별 성공·실패 개수.
-  상단 화면 왼쪽 아래에 `대상: ○○ 블럭` 배지. 성공 저장하면 다음 색(빨→노→파→초)으로 넘어감
-  → 시뮬 블럭 1개 모드와 같은 규칙 (정책은 색 입력 없이 "남은 블럭 중 순서상 첫 번째"를 배움 → 순서를 지켜 수집)
+| `1`–`4` | 대상 색 직접 선택 (빨·노·파·초) |
 | `s` 스냅샷 · `q` 종료 (녹화 중이면 버림) | |
+
+- **대상 색 무작위 (`--random-target`, 기본)**: 4색을 섞은 묶음에서 하나씩. 성공 저장하면 다음 색, 실패면 같은 색.
+  색 순서가 고정이면 모델이 "몇 번째인지"로 색을 외워 버려 원하는 색을 지정할 수 없음 → 무작위 + 색을 모델 입력으로 줌
+- **시작 자세 검사 (`--rest-tol 0.35`)**: 팔로워가 접힌 자세(`REST_Q`, 실측값)에서 0.35 rad 넘게 떨어져 있으면 녹화 시작 안 함
+- **Excel 보고서 (`--excel`, 기본)**: 저장할 때마다 `report/<데이터셋>/<에피소드>/report.xlsx` (팀 OMX 모니터와 같은 양식).
+  팀 저장소 `subOmx/src/monitor`의 보고서 코드를 `tools/team_monitor/`에 복사해 두어야 함 (저장소엔 넣지 않음).
+  부하·전류는 `follower.launch.py telemetry:=true`(기본)의 `/dynamic_joint_states`
+  (ID11–13 Present Load %, ID14–16 Present Current mA·전압·온도 — 팀 패치를 적용한 `config/omx_f_telemetry.ros2_control.xacro`)
 
 - 저장 형식은 시뮬 teleop과 같음 (`dataset.py`): `qpos`·`qvel` = 팔로워 `/joint_states`, `action` = 리더 명령, `images/top`, `images/wrist` (320×240, 깊이 없음), `timestamp`(s)
 - attrs: `sim=False`, `source=leader_teleop_real`, `mode`, `target_color`, `stale_frames`(카메라 프레임이 0.2초 넘게 오래된 프레임 수)
@@ -232,14 +238,29 @@ GPU 없는 노트북에서 돌릴 수 있게 원본 ACT를 줄인 버전 (`act_l
 속도 (4코어 CPU, 스레드 4): batch 32 약 0.6 s/스텝 → 3000 스텝 약 30분. 시뮬 80에피소드(2만 프레임) 메모리 약 1.5 GB.
 여기서 보는 오차는 **녹화된 상태를 그대로 넣었을 때**의 예측 오차(오프라인)라, 실제 성공률은 시뮬/로봇에서 정책을 돌려 봐야 안다.
 
+## 모방학습 (LeRobot ACT, GPU, 대상 색 입력)
+```bash
+python3 -m venv ~/omx_logan_ws/.venv_lerobot && ~/omx_logan_ws/.venv_lerobot/bin/pip install lerobot==0.7.0   # 처음 한 번
+~/omx_logan_ws/.venv_lerobot/bin/python scripts/to_lerobot.py --src ~/omx_logan_ws/datasets/block_sort_real_v4 --color-cond
+DATASET=block_sort_real_v4_color scripts/train_lerobot.sh      # → models/lerobot_act_<날짜>_<데이터셋>/checkpoints/<스텝>/
+```
+- `to_lerobot.py`: HDF5 → LeRobot 데이터셋 (`datasets/lerobot/<이름>`). `--color-cond` = `observation.state`에 대상 색 원-핫 4칸 추가(6+4),
+  `--min-motion 0.2`(기본) = 팔이 0.2 rad도 안 움직인 에피소드(실수 저장)는 뺌. 원본 HDF5는 읽기만 함
+- `train_lerobot.sh`: 원본 ACT (ResNet18), batch 8, 40k 스텝, 5k마다 저장. RTX 4050 Laptop 6 GB에서 약 6.7 스텝/s
+- 학습 venv(`.venv_lerobot`, numpy 2·CUDA torch)는 UI venv와 따로 둠 → 실행 때는 `lerobot_infer_server.py`를 자식 프로세스로 띄워
+  표준 입출력으로 원시 바이트만 주고받음 (`lerobot_policy.py`)
+
 ## 정책 실행 (policy_run.py)
 ```bash
 # 터미널 1: 팔로워 (follower.launch.py면 리더를 켜 둬도 됨, 원본 launch면 리더 끄기)
 ros2 launch ~/omx_logan_ws/src/omx_block_sort/launch/follower.launch.py port_name:=/dev/ttyACM1
 # 터미널 2
 source /opt/ros/jazzy/setup.bash
-~/omx_logan_ws/.venv/bin/python scripts/policy_run.py          # 시뮬: --sim
+~/omx_logan_ws/.venv/bin/python scripts/policy_run.py [--model @10000] [--start data|home]   # 시뮬: --sim
 ```
+- 모델 목록: `models/act_*` (경량 ACT) + `models/lerobot_act_*/checkpoints/<스텝>` (LeRobot, 이름 `<실행>@<스텝>`)
+- **대상 색**: 색 입력이 있는 모델(state 10칸)은 패널 색 버튼 / `1`–`4`로 색을 골라야 실행됨 (없는 모델은 안내 표시)
+- `--start data`(기본) = 시연 첫 프레임 평균 자세, `home` = 똑바로 선 홈 자세
 - 명령은 `/leader/joint_trajectory`로 30 Hz (녹화 때 리더 명령과 같은 자리), 영상은 녹화와 같게 320×240으로 줄여 입력
 - 안전: 속도 제한(기본 1.0 rad/s), 학습 데이터 명령 범위 밖 차단, 팔 추종 오차 0.4 rad 1초 → 멈춤, 신호 끊김 → 멈춤,
   시작 자세(시연 첫 프레임 평균) 근처에서만 실행, 같은 토픽에 다른 발행자(리더)가 있으면 실행 안 함
@@ -296,6 +317,10 @@ teleop 루프: 물리+녹화 렌더 약 17 ms + UI 약 16 ms (UI는 15 Hz로 갱
   → **실제 시연 20개 수집** (색별 5개, 모두 성공, 총 7.5분 · 에피소드당 16–30초)
   → 실제 데이터로 첫 학습 `act_1205_1032_real20`: 3000스텝 20분, 검증 L1 0.222 → 최저 0.175 (2250스텝, 이후 0.18 근처 정체)
   → 정책 실행 UI로 실제 로봇 실행 준비까지 (실행 시험은 아직)
+- 2026-12-07: LeRobot 원본 ACT(GPU) 학습·실행 연결 → v3(색 순서 고정 빨→노→파→초) 20k 모델 실물 7회 모두 실패
+  (원인: 색 입력 없음 + 순서 고정이라 대상이 모호, 카운트다운 때문에 시연 앞 1–3초 빠짐 → 시작 자세가 학습 분포 밖)
+  → 녹화 수정: 대상 색 무작위, 카운트다운 제거, 접힌 자세에서만 시작, 저장마다 팀 양식 Excel(부하·전류 포함)
+  → v4 재녹화 108개 → 색 입력 ACT 학습 시작 (`lerobot_act_1207_2153_block_sort_real_v4_color`), 학습 중 v4 추가 녹화 계속
 
 ## 다음 할 일
 - [x] 상단 깊이(RGB-D) 카메라
@@ -310,9 +335,10 @@ teleop 루프: 물리+녹화 렌더 약 17 ms + UI 약 16 ms (UI는 15 Hz로 갱
 - [x] 실제 OMX-L 리더 시연 수집 (색별 블럭 1개 모드, 1차 20개)
 - [x] 실제 데이터로 경량 ACT 1차 학습 (`act_1205_1032_real20`)
 - [x] 정책 실행 UI (`policy_run.py`): 실제/시뮬, 속도·범위·추종 오차 안전장치, 성공/실패 기록(eval.csv)
-- [ ] **다음: 실제 로봇에서 `act_1205_1032_real20` 실행** (속도 0.5 rad/s, 제한 시간 30–45초) → 동작 관찰·성공률 기록
-- [ ] 실제 시연 추가 수집 (색별 15개 이상, 총 60개+) → 재학습 → 20개 모델과 성공률 비교
-- [ ] 모델에 대상 색 입력 추가 (지금은 순서 빨→노→파→초를 장면에서 추론 → 원하는 색 지정 실행)
+- [x] 실제 시연 추가 수집 (v3 색 순서 고정, v4 대상 색 무작위 108개+)
+- [x] 모델에 대상 색 입력 추가 (`to_lerobot.py --color-cond`, 정책 실행 UI 색 버튼)
+- [ ] **다음: v4 색 입력 모델 10k/20k/40k 실물 실행** → 색별 성공률 기록
+- [ ] v4 추가 녹화분까지 다시 변환(`--color-cond --overwrite`)·재학습 → 비교
 - [ ] 시뮬 정책 평가: `policy_run.py --sim` 자동 반복 (자동 반복 2회차 시작 확인 필요) → 25/50/100개 비교
 - [ ] 리더 캘리브레이션 탭으로 영점·그리퍼 보정 (시뮬 teleop용)
 - [ ] 카메라 캘리브레이션 탭 (고전 비전 방식과 비교할 때)

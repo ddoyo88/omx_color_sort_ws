@@ -18,11 +18,13 @@ MuJoCo 시뮬에서 작업·데이터 형식을 검증한 뒤, 실제 로봇에�
 | [`src/omx_block_sort`](src/omx_block_sort/README.md) | **블럭 정리** 본체: MuJoCo 씬·IK 전문가, 시뮬/실제 녹화 UI, 경량 ACT 학습 UI, 정책 실행 UI, 팔로워 중계 launch (순수 Python, colcon 빌드 제외) |
 | `src/omx_mujoco` | OMX-F MuJoCo + ros2_control (Gazebo와 같은 컨트롤러) |
 
-## 진행 상황 (2026-12-05)
+## 진행 상황 (2026-12-07)
 - 시뮬: 스크립트 전문가 40/40 에피소드 성공, 리더(가짜 포함) 텔레오퍼레이션 녹화, 커버리지 히트맵
-- 실제: 리더→속도 제한→팔로워 중계 녹화, 색별 시연 20개 수집 → 첫 학습 모델(검증 L1 0.175)
-- 다음: 실제 로봇에서 정책 실행·성공률 측정 → 데이터 추가 수집·재학습
+- 실제: 리더→속도 제한→팔로워 중계 녹화, 대상 색 무작위 시연 v4 100개+ (저장마다 팀 양식 Excel 보고서)
+- 학습: 경량 ACT(CPU) + LeRobot 원본 ACT(GPU, 대상 색 입력) → 실물에서 색 지정 실행 시험 중
+
+**데이터를 직접 모아 보려면 → [실물 데이터 모으기 따라하기](src/omx_block_sort/docs/DATA_COLLECTION.md)**
 
 자세한 실행 방법·데이터 형식·설계 메모는 [src/omx_block_sort/README.md](src/omx_block_sort/README.md).
 
-> 데이터셋(`datasets/`), 학습된 모델(`models/`), 실행 녹화(`rollouts/`)는 용량 때문에 저장소에 넣지 않음.
+> 데이터셋(`datasets/`), 학습된 모델(`models/`), 실행 녹화(`rollouts/`), 녹화 보고서(`report/`)는 용량 때문에 저장소에 넣지 않음.

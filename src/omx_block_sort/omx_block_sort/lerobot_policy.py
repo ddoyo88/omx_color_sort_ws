@@ -1,0 +1,129 @@
+"""LeRobot ACT 체크포인트를 act_lite.Policy와 같은 모양으로 쓰는 어댑터 (policy_runner.Runner용).
+
+추론은 .venv_lerobot 파이썬의 scripts/lerobot_infer_server.py 자식 프로세스에서 한다
+(ROS 쪽 시스템 파이썬과 torch/numpy 2.x 환경을 섞지 않음).
+
+모델 폴더: models/lerobot_act_*/checkpoints/<스텝>/pretrained_model
+안전장치용 통계(명령 범위·시작 자세)는 학습 데이터 HDF5(train_config.json의 데이터셋 이름 →
+datasets/<이름>/episode_*.hdf5)에서 계산한다. 원본은 읽기만 한다.
+"""
+import glob
+import json
+import os
+import subprocess
+
+import cv2
+import h5py
+import numpy as np
+
+WS = os.path.expanduser('~/omx_logan_ws')
+COLORS = ('red', 'yellow', 'blue', 'green')   # to_lerobot.py --color-cond 원-핫 순서
+VENV_PY = os.path.join(WS, '.venv_lerobot', 'bin', 'python')
+SERVER = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'scripts',
+                      'lerobot_infer_server.py')
+
+
+def is_lerobot_dir(d):
+    return os.path.exists(os.path.join(d, 'config.json')) and os.path.exists(os.path.join(d, 'model.safetensors'))
+
+
+def lerobot_dirs(root):
+    """models/lerobot_act_*/checkpoints/<숫자 스텝>/pretrained_model (last 링크는 중복이라 뺌)."""
+    out = []
+    for d in glob.glob(os.path.join(root, 'lerobot_*', 'checkpoints', '[0-9]*', 'pretrained_model')):
+        if is_lerobot_dir(d):
+            out.append(d)
+    return out
+
+
+def display_name(d):
+    """…/lerobot_act_1207_1904_block_sort_real_v3/checkpoints/020000/pretrained_model → lerobot_act_1207_1904_block_sort_real_v3@20000."""
+    if is_lerobot_dir(d) and os.path.basename(d) == 'pretrained_model':
+        step_dir = os.path.dirname(d)
+        run = os.path.basename(os.path.dirname(os.path.dirname(step_dir)))
+        return f'{run}@{int(os.path.basename(step_dir))}'
+    return os.path.basename(d)
+
+
+class LeRobotPolicy:
+    def __init__(self, model_dir, device=None):
+        self.model_dir = model_dir
+        with open(os.path.join(model_dir, 'train_config.json')) as f:
+            tc = json.load(f)
+        ds_name = os.path.basename(os.path.normpath(tc['dataset']['root'] or tc['dataset']['repo_id']))
+        if ds_name.endswith('_color'):                               # --color-cond 변환본 → 같은 원본
+            ds_name = ds_name[:-len('_color')]
+        src = os.path.join(WS, 'datasets', ds_name)                  # 변환 전 HDF5 원본
+        episodes = sorted(glob.glob(os.path.join(src, 'episode_*.hdf5')))
+        try:
+            self.step = int(os.path.basename(os.path.dirname(model_dir)))
+        except ValueError:
+            self.step = 0
+        self.meta = {'datasets': [src], 'train_episodes': episodes, 'backend': 'lerobot'}
+        self.history = {'val_loss': []}
+        self.stats = self._stats(episodes)
+
+        cmd = [VENV_PY, SERVER, model_dir] + (['--device', device] if device else [])
+        self.proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+        line = self.proc.stdout.readline()
+        if not line:
+            raise RuntimeError(f'LeRobot 추론 서버 시작 실패: {" ".join(cmd)}')
+        info = json.loads(line)
+        self.h, self.w, self.cams = info['h'], info['w'], info['cams']
+        self.device = info['device']
+        self.state_dim = int(info.get('state_dim', 6))
+        self.needs_target = self.state_dim == 6 + len(COLORS)       # 대상 색을 입력으로 받는 모델
+        self.target = None
+        self.cfg = {'chunk': info['chunk'], 'img_h': self.h, 'img_w': self.w}
+
+    @staticmethod
+    def _stats(episodes):
+        acts, starts = [], []
+        for p in episodes:
+            with h5py.File(p, 'r') as f:
+                acts.append(f['action'][:])
+                starts.append(f['observations/qpos'][0])
+        if not acts:
+            return {}
+        a = np.concatenate(acts)
+        return {'action_min': a.min(0), 'action_max': a.max(0), 'start_qpos': np.mean(starts, 0)}
+
+    def set_target(self, color):
+        self.target = color if color in COLORS else None
+
+    def predict(self, images, qpos):
+        """images: {'top','wrist': (H,W,3) RGB uint8}, qpos (6,) → (chunk, 6) rad."""
+        state = np.asarray(qpos, np.float32)[:6]
+        if self.needs_target:
+            if self.target is None:
+                raise RuntimeError('대상 색이 정해지지 않음')
+            onehot = np.zeros(len(COLORS), np.float32)
+            onehot[COLORS.index(self.target)] = 1
+            state = np.concatenate([state, onehot])
+        parts = [state.tobytes()]
+        for c in self.cams:
+            img = images[c]
+            if img.shape[:2] != (self.h, self.w):
+                img = cv2.resize(img, (self.w, self.h), interpolation=cv2.INTER_AREA)
+            parts.append(np.ascontiguousarray(img, np.uint8).tobytes())
+        self.proc.stdin.write(b''.join(parts))
+        self.proc.stdin.flush()
+        n = self.cfg['chunk'] * 6 * 4
+        raw = self.proc.stdout.read(n)
+        if raw is None or len(raw) != n:
+            raise RuntimeError('LeRobot 추론 서버 응답 없음 (프로세스 종료?)')
+        return np.frombuffer(raw, np.float32).reshape(-1, 6).copy()
+
+    def close(self):
+        if self.proc and self.proc.poll() is None:
+            self.proc.stdin.close()
+            try:
+                self.proc.wait(timeout=3)
+            except subprocess.TimeoutExpired:
+                self.proc.kill()
+
+    def __del__(self):
+        try:
+            self.close()
+        except Exception:
+            pass

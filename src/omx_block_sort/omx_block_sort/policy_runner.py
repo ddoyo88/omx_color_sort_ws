@@ -18,6 +18,7 @@ import h5py
 import numpy as np
 
 from . import act_lite as A
+from . import lerobot_policy as L
 from . import scene as S
 
 RANGE_MARGIN = 0.05
@@ -28,7 +29,12 @@ HOME_VEL = 0.5           # 시작 자세로 갈 때 속도 (rad/s)
 HISTORY = 6 * S.CTRL_HZ  # 그래프용 기록 (6초)
 
 
+def _weights(d):
+    return os.path.join(d, 'model.safetensors') if L.is_lerobot_dir(d) else os.path.join(d, 'best.pt')
+
+
 def model_dirs(root):
+    """act_lite 모델 폴더(best.pt) + LeRobot 체크포인트(…/checkpoints/<스텝>/pretrained_model)."""
     out = []
     if not os.path.isdir(root):
         return out
@@ -36,7 +42,14 @@ def model_dirs(root):
         d = os.path.join(root, name)
         if os.path.exists(os.path.join(d, 'best.pt')):
             out.append(d)
-    return sorted(out, key=lambda d: os.path.getmtime(os.path.join(d, 'best.pt')), reverse=True)   # 최근 모델 먼저
+    out += L.lerobot_dirs(root)
+    return sorted(out, key=lambda d: os.path.getmtime(_weights(d)), reverse=True)   # 최근 모델 먼저
+
+
+def load_policy(model_dir):
+    if L.is_lerobot_dir(model_dir):
+        return L.LeRobotPolicy(model_dir)
+    return A.Policy(os.path.join(model_dir, 'best.pt'), threads=2)
 
 
 def _train_actions(meta):
@@ -81,8 +94,8 @@ class Runner:
 
     def __init__(self, model_dir, max_vel=1.0, exec_mode='ensemble', exec_steps=10):
         self.model_dir = model_dir
-        self.name = os.path.basename(model_dir)
-        self.policy = A.Policy(os.path.join(model_dir, 'best.pt'), threads=2)
+        self.name = L.display_name(model_dir)
+        self.policy = load_policy(model_dir)
         st = self.policy.stats
         if 'action_min' not in st:
             acts, starts = _train_actions(self.policy.meta)
@@ -115,8 +128,15 @@ class Runner:
     def near_start(self, qpos):
         return float(np.abs(np.asarray(qpos)[:5] - self.start_pose[:5]).max()) < START_TOL
 
+    @property
+    def needs_target(self):
+        return bool(getattr(self.policy, 'needs_target', False))
+
     def start(self, qpos):
         with self.lock:
+            if self.needs_target and getattr(self.policy, 'target', None) is None:
+                self.msg = '대상 색을 먼저 고르세요 (1 빨강 · 2 노랑 · 3 파랑 · 4 초록)'
+                return False
             if not self.near_start(qpos):
                 self.msg = '시작 자세에서 멀음 — 먼저 "시작 자세로" (h)'
                 return False

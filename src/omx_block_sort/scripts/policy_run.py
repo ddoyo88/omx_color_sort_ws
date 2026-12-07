@@ -204,30 +204,54 @@ class Session:
         self.judge = False            # 실행이 끝났고 성공/실패 판정을 기다림
         self.run_t0, self.run_sec = 0.0, 0.0
         self.buf = None
-        self.target = None            # 시뮬 block 모드 대상 색
+        self.target = None            # 대상 색: 실제는 사람이 고름(1–4), 시뮬 block 모드는 남은 첫 색
         self.done_ticks = 0
         self.next_auto_t = 0.0
         self.status = ''
         self.obs, self.why = None, ''
         self.mask0 = np.zeros(len(S.COLOR_NAMES), bool)
         self.lock = threading.RLock()
+        if args.model:
+            pick = [m for m in self.models if args.model in P.L.display_name(m)]
+            self.models = pick + [m for m in self.models if m not in pick]
         if self.models:
             self.load(self.models[0])
 
     # ── 모델 ──
     @locked
     def load(self, d):
+        old = self.runner
+        if old is not None and hasattr(old.policy, 'close'):
+            old.policy.close()          # LeRobot 추론 프로세스 정리
+            self.runner = None
         try:
             self.runner = P.Runner(d, max_vel=VEL_OPTIONS[self.vel_i])
         except Exception as e:  # noqa: BLE001
             self.status = f'모델 불러오기 실패: {e}'
             return
+        if self.args.start == 'home':
+            # 시작 자세 = 홈 (팔 관절). 그리퍼는 시연 시작 값 유지 (학습 분포와 맞춤)
+            sp = np.array(S.HOME_Q, np.float64)
+            sp[5] = self.runner.start_pose[5]
+            self.runner.start_pose = sp
         self.log = P.EvalLog(d)
         if self.limit_i is None or self.args.limit is None:
             lim = self.args.limit or (20 if self.runner.mode == 'block' else 60)
             self.limit_i = min(range(len(LIMIT_OPTIONS)), key=lambda i: abs(LIMIT_OPTIONS[i] - lim))
         self.apply_settings()
+        self.set_target(self.target)
         self.status = f'모델: {self.runner.name}'
+
+    @locked
+    def set_target(self, color):
+        """대상 색 고르기 (실행 중에는 못 바꿈). 색 입력 모델이면 모델에도 전달."""
+        if self.runner is not None and self.runner.state == 'running':
+            return
+        self.target = color if color in S.COLOR_NAMES else None
+        if self.runner is not None and hasattr(self.runner.policy, 'set_target'):
+            self.runner.policy.set_target(self.target)
+        if self.target:
+            self.status = f'대상 색: {COLOR_KR[self.target]}'
 
     @locked
     def cycle_model(self, d):
@@ -274,7 +298,7 @@ class Session:
             m = self.io.mask()
             self.mask0 = m.copy()
             left = [c for c, ok in zip(S.COLOR_NAMES, m) if not ok]
-            self.target = left[0] if (r.mode == 'block' and left) else None
+            self.set_target(left[0] if (r.mode == 'block' and left) else None)
         self.buf = {'qpos': [], 'qvel': [], 'action': [], 'images': {}, 't': []} if self.record else None
         self.status = '정책 실행 중 — 위험하면 space'
 
@@ -553,7 +577,21 @@ class App:
             near = r.near_start(ses.obs['qpos'])
             s.text('시작 자세: ' + ('맞음' if near else '멀음 → h'), x, y, 12, GREEN if near else ORANGE)
             s.text(f'추론 {r.infer_ms:.0f} ms', x1, y, 12, GRAY, anchor='ra')
-        y += 24
+        y += 22
+
+        # 대상 색 (실제: 사람이 고름)
+        s.text('대상 색' + ('' if r.needs_target else ' (이 모델은 색 입력 없음 — 기록만)'), x, y, 12,
+               DARK if r.needs_target else GRAY)
+        y += 18
+        cw = (w - 3 * 6) // 4
+        can_pick = r.state != 'running' and ses.io.name == 'real'
+        for i, c in enumerate(S.COLOR_NAMES):
+            bx = x + i * (cw + 6)
+            on = ses.target == c
+            s.button(bx, y, bx + cw, y + 28, f'{i + 1} {COLOR_KR[c]}' + (' ✓' if on else ''),
+                     lambda c=c: ses.set_target(c), color=COLOR_RGB[c] if on else (235, 235, 235),
+                     fg=(255, 255, 255) if on else COLOR_RGB[c], enabled=can_pick or on, size=13)
+        y += 36
 
         # 실행 버튼
         idle = r.state == 'idle' and not ses.judge
@@ -658,6 +696,8 @@ class App:
             ses.verdict(False)
         elif key == ord('x'):
             ses.verdict(None)
+        elif key in (ord('1'), ord('2'), ord('3'), ord('4')) and ses.io.name == 'real':
+            ses.set_target(S.COLOR_NAMES[key - ord('1')])
         elif key == ord('['):
             ses.cycle_model(1)
         elif key == ord(']'):
@@ -676,6 +716,9 @@ def main():
     ap.add_argument('--max-vel', type=float, default=1.0, help='명령 최대 속도 rad/s')
     ap.add_argument('--limit', type=float, default=None, help='제한 시간 s (기본: 블럭 1개 20, 4개 60)')
     ap.add_argument('--record', action='store_true', help='실행 녹화 켜고 시작')
+    ap.add_argument('--start', choices=('home', 'data'), default='data',
+                    help='시작 자세: data=시연 첫 프레임 평균, home=홈 자세(팔), 그리퍼는 시연 값')
+    ap.add_argument('--model', default='', help='처음 불러올 모델 (이름 일부, 예: @20000)')
     ap.add_argument('--seed', type=int, default=100000, help='시뮬 배치 seed (학습 seed와 겹치지 않게)')
     ap.add_argument('--auto-n', type=int, default=20, help='시뮬 자동 반복 횟수')
     ap.add_argument('--headless-test', type=int, default=0, help=argparse.SUPPRESS)

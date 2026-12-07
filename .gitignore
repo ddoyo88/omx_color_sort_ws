@@ -14,3 +14,7 @@ outputs/
 models/
 rollouts/
 MUJOCO_LOG.TXT
+tools/team_monitor/
+.venv_lerobot/
+report/
+snapshots/
