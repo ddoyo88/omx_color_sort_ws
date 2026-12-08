@@ -17,9 +17,13 @@ python3 -m venv .venv && .venv/bin/pip install -r src/omx_block_sort/requirement
 .venv/bin/pip install torch --index-url https://download.pytorch.org/whl/cpu
 python3 -m venv .venv_lerobot && .venv_lerobot/bin/pip install lerobot==0.7.0     # 용량이 커서 오래 걸림
 sudo apt install fonts-noto-cjk                                                   # 화면의 한글 글꼴
-tar -xzf <받은 위치>/lerobot_act_1208_1003_block_sort_real_v4_color.tar.gz -C ~/omx_logan_ws
+```
+모델 파일을 **`~/Downloads`(다운로드 폴더)에 넣은 뒤** 아래를 붙여 넣습니다 (다른 곳에 뒀다면 `~/Downloads`만 바꾸기):
+```bash
+tar -xzf ~/Downloads/lerobot_act_1208_1003_block_sort_real_v4_color.tar.gz -C ~/omx_logan_ws
 ls ~/omx_logan_ws/models/lerobot_act_1208_1003_block_sort_real_v4_color/checkpoints   # 020000 040000 이 보이면 OK
 ```
+압축 안의 내용이 `~/omx_logan_ws/models/` 아래로 풀립니다. tar.gz 파일은 그 자리에 남고, 풀고 나면 지워도 됩니다.
 이미 클론해 둔 경우에는 `cd ~/omx_logan_ws && git pull`로 최신 코드를 받으세요.
 옛 코드로 실행하면 안전장치가 꺼지고, 인터넷이 없을 때 실행이 실패합니다.
 
