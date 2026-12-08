@@ -17,7 +17,7 @@ import cv2
 import h5py
 import numpy as np
 
-WS = os.path.expanduser('~/omx_logan_ws')
+WS = os.path.expanduser('~/omx_color_sort_ws')
 COLORS = ('red', 'yellow', 'blue', 'green')   # to_lerobot.py --color-cond 원-핫 순서
 VENV_PY = os.path.join(WS, '.venv_lerobot', 'bin', 'python')
 SERVER = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'scripts',

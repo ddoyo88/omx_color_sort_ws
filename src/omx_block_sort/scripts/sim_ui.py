@@ -37,7 +37,7 @@ def main():
     viewer = None if args.no_viewer else mujoco.viewer.launch_passive(env.model, env.data)
     cv2.namedWindow(WIN, cv2.WINDOW_AUTOSIZE)
     seed, quit_ = args.seed, False
-    snap_dir = os.path.expanduser('~/omx_logan_ws/outputs/snapshots')
+    snap_dir = os.path.expanduser('~/omx_color_sort_ws/outputs/snapshots')
 
     while not quit_:
         env.reset(seed)

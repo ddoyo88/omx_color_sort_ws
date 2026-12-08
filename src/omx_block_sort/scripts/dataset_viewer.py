@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """녹화한 에피소드 확인: 영상(상단 RGB·깊이·손목) + 관절 각도 그래프 재생.
 
-  python scripts/dataset_viewer.py [~/omx_logan_ws/datasets/block_sort_teleop]
+  python scripts/dataset_viewer.py [~/omx_color_sort_ws/datasets/block_sort_teleop]
 
 그래프: 실선 = 팔로워 관절 각도(observations/qpos), 점선 = 리더 명령(action), 세로선 = 현재 프레임
 키: space 재생/정지, a/d 또는 ←/→ 한 프레임, [ ] 이전/다음 에피소드, 1/2/4 재생 속도,
@@ -128,7 +128,7 @@ def render(ep, t, idx, n_eps, playing, speed, confirm_del):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('dir', nargs='?', default=os.path.expanduser('~/omx_logan_ws/datasets/block_sort_teleop'))
+    ap.add_argument('dir', nargs='?', default=os.path.expanduser('~/omx_color_sort_ws/datasets/block_sort_teleop'))
     ap.add_argument('--episode', type=int, default=-1, help='처음 열 에피소드 번호 (기본: 마지막)')
     args = ap.parse_args()
 

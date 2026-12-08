@@ -23,10 +23,10 @@ OMX-L 리더로 OMX-F 팔로워를 움직여 "지정한 색 블럭 1개를 같�
 ```bash
 # (1) ROBOTIS 패키지: open_manipulator 를 ~/omx_ws 에 빌드 (ROBOTIS 안내대로, 수정하지 않음)
 # (2) 이 저장소
-git clone https://github.com/ddoyo88/omx_logan_ws.git ~/omx_logan_ws
+git clone https://github.com/ddoyo88/omx_color_sort_ws.git ~/omx_color_sort_ws
 sudo apt install ros-jazzy-rmw-cyclonedds-cpp v4l-utils
-python3 -m venv ~/omx_logan_ws/.venv
-~/omx_logan_ws/.venv/bin/pip install -r ~/omx_logan_ws/src/omx_block_sort/requirements.txt
+python3 -m venv ~/omx_color_sort_ws/.venv
+~/omx_color_sort_ws/.venv/bin/pip install -r ~/omx_color_sort_ws/src/omx_block_sort/requirements.txt
 # (3) Excel 보고서: 팀 모니터 보고서 코드가 tools/team_monitor 에 들어 있음 (출처 SOURCE.txt)
 #     필요한 패키지는 (2)의 requirements.txt 에 포함 (xlsxwriter). 따로 할 일 없음
 #     → real_view.py 가 저장할 때마다 report/<데이터셋>/<에피소드>/report.xlsx 를 만든다 (끄려면 --no-excel)
@@ -45,7 +45,7 @@ ls -l /dev/v4l/by-id/           # 상단(SNAP_U2)·손목(Innomaker) 카메라
 ## 4. 실행 (터미널 3개, 모두 같은 환경)
 
 ```bash
-cd ~/omx_logan_ws/src/omx_block_sort
+cd ~/omx_color_sort_ws/src/omx_block_sort
 source scripts/ros_env.sh       # 터미널마다. ROS_DOMAIN_ID=37, CycloneDDS, 로컬 전용
 ```
 
@@ -61,8 +61,8 @@ ros2 launch launch/follower.launch.py \
 #   telemetry:=true(기본) → 모터 부하·전류도 받아서 Excel 에 넣음
 
 # 터미널 3: 녹화 화면
-~/omx_logan_ws/.venv/bin/python scripts/real_view.py \
-    --out ~/omx_logan_ws/datasets/<데이터셋 이름>
+~/omx_color_sort_ws/.venv/bin/python scripts/real_view.py \
+    --out ~/omx_color_sort_ws/datasets/<데이터셋 이름>
 ```
 - 리더 그리퍼(트리거)가 반응하지 않으면:
   `ros2 topic pub --once /leader/trigger_position_controller/commands std_msgs/msg/Float64MultiArray "{data: [0.206]}"`
@@ -107,7 +107,7 @@ Excel 시트: 요약 · 시간 탐색 · 관절 상태 · 조작 명령 · 부�
 그래도 비면 예전 팔로워 launch 의 `robot_state_publisher` 가 남아 있는 것 → 팔로워 launch 를 모두 끄고 다시 켬.
 녹화 화면 터미널에 `[real_view] 보고서: …report.xlsx (모터 기록 N개)` 가 찍히면 정상.
 
-- 녹화 확인: `~/omx_logan_ws/.venv/bin/python scripts/dataset_viewer.py ~/omx_logan_ws/datasets/<데이터셋>`
+- 녹화 확인: `~/omx_color_sort_ws/.venv/bin/python scripts/dataset_viewer.py ~/omx_color_sort_ws/datasets/<데이터셋>`
 - 데이터·보고서는 용량이 커서 이 저장소에 올리지 않는다 (`.gitignore`). 공유는 외장 디스크·클라우드로.
 - 원본 HDF5 는 저장 후 고치지 않는다. 잘못된 에피소드는 지우거나 번호를 메모해 둔다.
 
@@ -115,11 +115,11 @@ Excel 시트: 요약 · 시간 탐색 · 관절 상태 · 조작 명령 · 부�
 
 ```bash
 # 처음 한 번: 학습용 venv (GPU torch)
-python3 -m venv ~/omx_logan_ws/.venv_lerobot
-~/omx_logan_ws/.venv_lerobot/bin/pip install lerobot==0.7.0
+python3 -m venv ~/omx_color_sort_ws/.venv_lerobot
+~/omx_color_sort_ws/.venv_lerobot/bin/pip install lerobot==0.7.0
 # HDF5 → LeRobot 데이터셋 (대상 색을 입력에 넣음 → datasets/lerobot/<데이터셋>_color)
-~/omx_logan_ws/.venv_lerobot/bin/python scripts/to_lerobot.py \
-    --src ~/omx_logan_ws/datasets/<데이터셋> --color-cond
+~/omx_color_sort_ws/.venv_lerobot/bin/python scripts/to_lerobot.py \
+    --src ~/omx_color_sort_ws/datasets/<데이터셋> --color-cond
 # 학습 (RTX 4050 6 GB: 40k 스텝 약 1시간 40분, 5k마다 저장)
 DATASET=<데이터셋>_color scripts/train_lerobot.sh
 ```

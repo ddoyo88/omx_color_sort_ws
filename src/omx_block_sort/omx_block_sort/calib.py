@@ -12,7 +12,7 @@ import yaml
 
 from . import scene as S
 
-DEFAULT_PATH = os.path.expanduser('~/omx_logan_ws/config/leader_calib.yaml')
+DEFAULT_PATH = os.path.expanduser('~/omx_color_sort_ws/config/leader_calib.yaml')
 REF_POSE = np.array([0.0, 0.0, 0.0, 0.0, 0.0, S.GRIPPER_OPEN])   # 영점 캡처 기준 자세
 
 

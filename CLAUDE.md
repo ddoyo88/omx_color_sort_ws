@@ -1,4 +1,4 @@
-# omx_logan_ws — 개인(logan) 포트폴리오 (OMX 1대)
+# omx_color_sort_ws — 개인(logan) 포트폴리오 (OMX 1대)
 
 - 이 워크스페이스는 **개인 과제 전용**. 팀 과제(`~/omx_team_ws`) 코드를 가져오거나 섞지 않는다.
 - 로봇: OpenMANIPULATOR OMX-F(팔로워) 1대 (+ OMX-L 리더, USB 카메라)

@@ -1,4 +1,4 @@
-# omx_logan_ws — OMX 색 블럭 정리 (모방학습)
+# omx_color_sort_ws — OMX 색 블럭 정리 (모방학습)
 
 ROBOTIS OpenMANIPULATOR **OMX-F**(팔로워) + **OMX-L**(리더) + USB 카메라 2대로 색 블럭(빨·노·파·초)을 같은 색 상자에 넣는 개인 프로젝트.
 MuJoCo 시뮬에서 작업·데이터 형식을 검증한 뒤, 실제 로봇에서 리더로 시연을 모아 **경량 ACT**(Action Chunking Transformer)를 CPU로 학습·실행한다.

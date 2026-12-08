@@ -1,7 +1,7 @@
 # 모방학습 → 로봇 적용 순서 (명령어 모음)
 
 녹화한 시연으로 모델을 학습하고 실물 OMX에서 실행하기까지의 순서입니다.
-기준: 이 노트북(Ubuntu 24.04, ROS 2 Jazzy, RTX 4050), 작업 폴더 `~/omx_logan_ws`.
+기준: 이 노트북(Ubuntu 24.04, ROS 2 Jazzy, RTX 4050), 작업 폴더 `~/omx_color_sort_ws`.
 녹화 자체는 [DATA_COLLECTION.md](DATA_COLLECTION.md), 다른 노트북에서 실행만 할 때는 [RUN_ON_LAB_PC.md](RUN_ON_LAB_PC.md)를 보세요.
 
 ```
@@ -14,7 +14,7 @@
 리더·팔로워·화면이 같은 도메인(37)·같은 통신 방식(CycloneDDS, 이 PC 안에서만)으로 서로 보입니다
 (`source /opt/ros/jazzy/setup.bash`만 하면 `~/cyclonedds.xml` 설정 때문에 "error creating node"로 종료될 수 있음):
 ```bash
-cd ~/omx_logan_ws/src/omx_block_sort
+cd ~/omx_color_sort_ws/src/omx_block_sort
 source scripts/ros_env.sh       # ①·④ 터미널마다
 ```
 
@@ -23,9 +23,9 @@ source scripts/ros_env.sh       # ①·④ 터미널마다
 # 터미널 1: 리더
 ros2 launch open_manipulator_bringup omx_l_leader_ai.launch.py port_name:=/dev/ttyACM0
 # 터미널 2: 팔로워 (리더 명령을 real_view가 속도 제한해서 중계)
-ros2 launch ~/omx_logan_ws/src/omx_block_sort/launch/follower.launch.py port_name:=/dev/ttyACM1
+ros2 launch ~/omx_color_sort_ws/src/omx_block_sort/launch/follower.launch.py port_name:=/dev/ttyACM1
 # 터미널 3: 녹화 화면 — 기존 v4에 이어서 모으려면 --out을 v4로 (터미널 1–3 모두 source scripts/ros_env.sh 먼저)
-~/omx_logan_ws/.venv/bin/python scripts/real_view.py --out ~/omx_logan_ws/datasets/block_sort_real_v4
+~/omx_color_sort_ws/.venv/bin/python scripts/real_view.py --out ~/omx_color_sort_ws/datasets/block_sort_real_v4
 ```
 - 포트는 `ls -l /dev/serial/by-id/`로 확인 (리더 모터 ID 1–6, 팔로워 11–16)
 - 팔을 접힌 자세에 두고 `r` → 시연 → `r`(성공 저장) / `f`(실패) / `d`(버리기). 대상 색은 자동으로 무작위
@@ -33,29 +33,29 @@ ros2 launch ~/omx_logan_ws/src/omx_block_sort/launch/follower.launch.py port_nam
 
 ## ② 검사
 ```bash
-~/omx_logan_ws/.venv/bin/python scripts/check_dataset.py ~/omx_logan_ws/datasets/block_sort_real_v4
+~/omx_color_sort_ws/.venv/bin/python scripts/check_dataset.py ~/omx_color_sort_ws/datasets/block_sort_real_v4
 ```
 - 끊김, 시작·끝 자세, **잡은 블럭 색(손목 영상)**, **놓은 상자(정기구학)** 를 확인해서 문제 있는 에피소드만 출력
 - 잘못된 에피소드는 녹화 확인 도구에서 휴지통으로:
-  `~/omx_logan_ws/.venv/bin/python scripts/dataset_viewer.py ~/omx_logan_ws/datasets/block_sort_real_v4` (`x` 두 번)
+  `~/omx_color_sort_ws/.venv/bin/python scripts/dataset_viewer.py ~/omx_color_sort_ws/datasets/block_sort_real_v4` (`x` 두 번)
 - 선택: 녹화한 동작을 시뮬에서 재생해 보기 —
-  `~/omx_logan_ws/.venv/bin/python scripts/replay_real_in_sim.py ~/omx_logan_ws/datasets/block_sort_real_v4`
+  `~/omx_color_sort_ws/.venv/bin/python scripts/replay_real_in_sim.py ~/omx_color_sort_ws/datasets/block_sort_real_v4`
 
 ## ③-A. LeRobot ACT 학습 (GPU, 권장)
 ```bash
 # 1) HDF5 → LeRobot 형식 (대상 색 입력 포함). 데이터를 추가했으면 --overwrite로 전체 다시 변환 (160개 약 1시간)
-~/omx_logan_ws/.venv_lerobot/bin/python scripts/to_lerobot.py \
-    --src ~/omx_logan_ws/datasets/block_sort_real_v4 --color-cond --overwrite
+~/omx_color_sort_ws/.venv_lerobot/bin/python scripts/to_lerobot.py \
+    --src ~/omx_color_sort_ws/datasets/block_sort_real_v4 --color-cond --overwrite
 
 # 2) 학습 (40k 스텝, 5k마다 저장, RTX 4050 약 1시간 40분). 터미널을 닫아도 계속되게 nohup
 nohup env DATASET=block_sort_real_v4_color scripts/train_lerobot.sh \
-    > ~/omx_logan_ws/models/train_v4_color.log 2>&1 &
+    > ~/omx_color_sort_ws/models/train_v4_color.log 2>&1 &
 
 # 3) 진행 확인
-tail -c 300 ~/omx_logan_ws/models/train_v4_color.log; echo
+tail -c 300 ~/omx_color_sort_ws/models/train_v4_color.log; echo
 nvidia-smi                       # GPU 사용 중인지
 ```
-- 결과: `~/omx_logan_ws/models/lerobot_act_<날짜_시각>_block_sort_real_v4_color/checkpoints/<스텝>/`
+- 결과: `~/omx_color_sort_ws/models/lerobot_act_<날짜_시각>_block_sort_real_v4_color/checkpoints/<스텝>/`
 - 짧게 시험만: `STEPS=2000 DATASET=block_sort_real_v4_color scripts/train_lerobot.sh`
 - 데이터를 더 모았으면 **전체를 다시 변환하고 처음부터 학습** (새 데이터만으로 이어 학습하면 예전 것을 잊음)
 - GPU가 없으면 `DEVICE=cpu`도 되지만 매우 느림 → B 방법 권장
@@ -63,20 +63,20 @@ nvidia-smi                       # GPU 사용 중인지
 ## ③-B. 모방학습 UI (train_ui.py, 경량 ACT, CPU)
 GPU 없이 노트북에서 학습 과정을 눈으로 보며 돌려 보는 용도입니다. 대상 색 입력이 없어서 **색 지정 실행에는 A 모델을 쓰세요.**
 ```bash
-~/omx_logan_ws/.venv/bin/python scripts/train_ui.py
+~/omx_color_sort_ws/.venv/bin/python scripts/train_ui.py
 ```
 1. 왼쪽에서 데이터셋 체크 (예: `block_sort_real_v4`)
 2. 학습 스텝·배치·액션 덩어리 확인 (기본 3000스텝 ≈ 30분, 4코어 CPU)
 3. **학습 시작** → 오른쪽 위 손실 곡선 (파랑 학습, 주황 검증)
-4. 끝나거나 **중지**를 누르면 `~/omx_logan_ws/models/act_<날짜>_<데이터셋>/best.pt` 저장
+4. 끝나거나 **중지**를 누르면 `~/omx_color_sort_ws/models/act_<날짜>_<데이터셋>/best.pt` 저장
 5. 오른쪽 아래에서 검증 에피소드 재생: 회색 = 녹화된 명령, 파랑 = 예측 (`space` 재생, `[ ]` 에피소드, `q` 종료)
 
 ## ④ 실물 로봇에서 실행
 ```bash
 # 터미널 1: 팔로워 (리더는 꺼도 되고 켜 둬도 됨)
-ros2 launch ~/omx_logan_ws/src/omx_block_sort/launch/follower.launch.py port_name:=/dev/ttyACM1
+ros2 launch ~/omx_color_sort_ws/src/omx_block_sort/launch/follower.launch.py port_name:=/dev/ttyACM1
 # 터미널 2: 정책 실행 화면 (터미널 1·2 모두 source scripts/ros_env.sh 먼저)
-~/omx_logan_ws/.venv/bin/python scripts/policy_run.py --model v4_color@40000 --record
+~/omx_color_sort_ws/.venv/bin/python scripts/policy_run.py --model v4_color@40000 --record
 ```
 - `--model`은 모델 이름 일부로 처음 불러올 모델을 고름. `@40000`만 쓰면 v3의 40k도 걸리므로 `v4_color@40000`처럼 구체적으로
   (현재 최종 모델: `lerobot_act_1208_1003_block_sort_real_v4_color@40000`, 비교용 `…@20000`)
@@ -92,12 +92,12 @@ ros2 launch ~/omx_logan_ws/src/omx_block_sort/launch/follower.launch.py port_nam
 - 순서: 모델 선택 → 색 선택 → `h` → `r` → 끝나면 `y`/`f`
 - 안전장치: 속도 제한(`--max-vel`, 기본 1.0 rad/s), 학습 범위 밖 명령 차단, 추종 오차 0.4 rad 1초 → 멈춤, 신호 끊김 → 멈춤
 - 실행 방식: GPU면 시간 앙상블(매 프레임 추론, 약 14 ms), GPU가 없으면 **덩어리** (CPU 추론 약 80 ms)
-- `--record`: 실행 영상 `~/omx_logan_ws/rollouts/<모델>/real/`
+- `--record`: 실행 영상 `~/omx_color_sort_ws/rollouts/<모델>/real/`
 
 ### 다른 노트북으로 옮겨 실행
 ```bash
-~/omx_logan_ws/.venv/bin/python scripts/export_model.py <실행 이름> --steps 20000 40000
-# → ~/omx_logan_ws/export/<실행 이름>.tar.gz 를 전달, 받는 쪽은 RUN_ON_LAB_PC.md 순서대로
+~/omx_color_sort_ws/.venv/bin/python scripts/export_model.py <실행 이름> --steps 20000 40000
+# → ~/omx_color_sort_ws/export/<실행 이름>.tar.gz 를 전달, 받는 쪽은 RUN_ON_LAB_PC.md 순서대로
 ```
 
 ## ⑤ 결과 보고 다음 단계

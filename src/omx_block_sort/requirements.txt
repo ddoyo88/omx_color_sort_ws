@@ -1,5 +1,5 @@
-# 블럭 정리 UI용 venv (~/omx_logan_ws/.venv, Python 3.12). rclpy 는 ROS 를 source 해서 씀.
-#   python3 -m venv ~/omx_logan_ws/.venv && ~/omx_logan_ws/.venv/bin/pip install -r requirements.txt
+# 블럭 정리 UI용 venv (~/omx_color_sort_ws/.venv, Python 3.12). rclpy 는 ROS 를 source 해서 씀.
+#   python3 -m venv ~/omx_color_sort_ws/.venv && ~/omx_color_sort_ws/.venv/bin/pip install -r requirements.txt
 # 버전은 이 PC에서 확인한 값 (2026-12-07).
 numpy==2.5.5
 h5py==3.16.0

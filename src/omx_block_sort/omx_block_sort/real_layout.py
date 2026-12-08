@@ -5,7 +5,7 @@
   - 상단 카메라 첫 프레임의 대상 블럭 픽셀 중심
 쌍을 에피소드마다 모아 호모그래피(영상 → 작업대 x, y)를 맞추고, 나머지 블럭도 첫 프레임에서 찾아 좌표로 바꾼다.
 상자 위치 = 대상 색별 놓은 순간 그리퍼 끝 위치의 중앙값 (실물 상자 배치는 시뮬 기본값과 다름).
-결과는 ~/omx_logan_ws/config/real_layout_<데이터셋>.json 에 저장 (HDF5 원본은 읽기만 함).
+결과는 ~/omx_color_sort_ws/config/real_layout_<데이터셋>.json 에 저장 (HDF5 원본은 읽기만 함).
 """
 import glob
 import json
@@ -18,7 +18,7 @@ import numpy as np
 
 from . import scene as S
 
-WS = os.path.expanduser('~/omx_logan_ws')
+WS = os.path.expanduser('~/omx_color_sort_ws')
 COLORS = tuple(S.COLOR_NAMES)
 REST_Q = np.array([0.05, -1.85, 1.56, 1.62, 0.0])   # scripts/real_view.py와 같은 접힌 자세
 GRIP_OPEN_CMD, GRIP_CLOSE_CMD = 0.15, 0.0           # 리더 그리퍼 명령: 벌림 > 0.15, 닫힘 < 0

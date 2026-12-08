@@ -1,6 +1,6 @@
 """실제 녹화 데이터 검사: 끊김 · 시작/끝 자세 · 대상 색을 잡았는지 · 대상 색 상자에 놓았는지.
 
-  ~/omx_logan_ws/.venv/bin/python scripts/check_dataset.py ~/omx_logan_ws/datasets/block_sort_real_v4 [더 많은 폴더]
+  ~/omx_color_sort_ws/.venv/bin/python scripts/check_dataset.py ~/omx_color_sort_ws/datasets/block_sort_real_v4 [더 많은 폴더]
 
 에피소드마다 (HDF5는 읽기만 함):
   - 프레임 간격: 50 ms 넘는 비율, 최대 간격, 빠진 프레임 수 추정 (30 Hz 기준)

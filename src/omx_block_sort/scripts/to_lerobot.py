@@ -3,9 +3,9 @@
 real_view.py / teleop_leader.py가 저장한 ALOHA형 HDF5를 LeRobot 형식으로 바꾼다.
 원본 HDF5는 읽기만 한다 (수정·삭제 없음).
 
-  ~/omx_logan_ws/.venv_lerobot/bin/python scripts/to_lerobot.py \
-      --src ~/omx_logan_ws/datasets/block_sort_real_v2 \
-      --out ~/omx_logan_ws/datasets/lerobot/block_sort_real_v2
+  ~/omx_color_sort_ws/.venv_lerobot/bin/python scripts/to_lerobot.py \
+      --src ~/omx_color_sort_ws/datasets/block_sort_real_v2 \
+      --out ~/omx_color_sort_ws/datasets/lerobot/block_sort_real_v2
 
 변환 내용 (프레임마다):
   observation.state          = observations/qpos  (팔로워 관절 6개, rad: joint1–5, gripper_joint_1)
@@ -45,8 +45,8 @@ def episode_ok(attrs):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument('--src', default='~/omx_logan_ws/datasets/block_sort_real_v2')
-    ap.add_argument('--out', default=None, help='기본: ~/omx_logan_ws/datasets/lerobot/<src 폴더 이름>')
+    ap.add_argument('--src', default='~/omx_color_sort_ws/datasets/block_sort_real_v2')
+    ap.add_argument('--out', default=None, help='기본: ~/omx_color_sort_ws/datasets/lerobot/<src 폴더 이름>')
     ap.add_argument('--repo-id', default=None, help='기본: local/<src 폴더 이름>')
     ap.add_argument('--limit', type=int, default=0, help='앞에서 N개만 (시험용)')
     ap.add_argument('--keep-failed', action='store_true')
@@ -60,7 +60,7 @@ def main():
 
     src = os.path.expanduser(args.src)
     name = os.path.basename(os.path.normpath(src)) + ('_color' if args.color_cond else '')
-    out = os.path.expanduser(args.out or f'~/omx_logan_ws/datasets/lerobot/{name}')
+    out = os.path.expanduser(args.out or f'~/omx_color_sort_ws/datasets/lerobot/{name}')
     repo_id = args.repo_id or f'local/{name}'
     paths = sorted(glob.glob(os.path.join(src, 'episode_*.hdf5')))
     if args.limit:

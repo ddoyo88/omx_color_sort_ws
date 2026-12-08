@@ -11,8 +11,8 @@
 
 ## 1. 준비 (처음 한 번, 인터넷 필요)
 ```bash
-git clone https://github.com/ddoyo88/omx_logan_ws.git ~/omx_logan_ws   # 위치는 꼭 ~/omx_logan_ws
-cd ~/omx_logan_ws
+git clone https://github.com/ddoyo88/omx_color_sort_ws.git ~/omx_color_sort_ws   # 위치는 꼭 ~/omx_color_sort_ws
+cd ~/omx_color_sort_ws
 python3 -m venv .venv && .venv/bin/pip install -r src/omx_block_sort/requirements.txt pillow
 .venv/bin/pip install torch --index-url https://download.pytorch.org/whl/cpu
 python3 -m venv .venv_lerobot && .venv_lerobot/bin/pip install lerobot==0.7.0     # 용량이 커서 오래 걸림
@@ -20,11 +20,11 @@ sudo apt install fonts-noto-cjk ros-jazzy-rmw-cyclonedds-cpp                    
 ```
 모델 파일을 **`~/Downloads`(다운로드 폴더)에 넣은 뒤** 아래를 붙여 넣습니다 (다른 곳에 뒀다면 `~/Downloads`만 바꾸기):
 ```bash
-tar -xzf ~/Downloads/lerobot_act_1208_1003_block_sort_real_v4_color.tar.gz -C ~/omx_logan_ws
-ls ~/omx_logan_ws/models/lerobot_act_1208_1003_block_sort_real_v4_color/checkpoints   # 020000 040000 이 보이면 OK
+tar -xzf ~/Downloads/lerobot_act_1208_1003_block_sort_real_v4_color.tar.gz -C ~/omx_color_sort_ws
+ls ~/omx_color_sort_ws/models/lerobot_act_1208_1003_block_sort_real_v4_color/checkpoints   # 020000 040000 이 보이면 OK
 ```
-압축 안의 내용이 `~/omx_logan_ws/models/` 아래로 풀립니다. tar.gz 파일은 그 자리에 남고, 풀고 나면 지워도 됩니다.
-이미 클론해 둔 경우에는 `cd ~/omx_logan_ws && git pull`로 최신 코드를 받으세요.
+압축 안의 내용이 `~/omx_color_sort_ws/models/` 아래로 풀립니다. tar.gz 파일은 그 자리에 남고, 풀고 나면 지워도 됩니다.
+이미 클론해 둔 경우에는 `cd ~/omx_color_sort_ws && git pull`로 최신 코드를 받으세요.
 옛 코드로 실행하면 안전장치가 꺼지고, 인터넷이 없을 때 실행이 실패합니다.
 
 ## 2. 장비 확인
@@ -34,18 +34,18 @@ ls ~/omx_logan_ws/models/lerobot_act_1208_1003_block_sort_real_v4_color/checkpoi
 - 포트 권한 오류가 나면 `sudo usermod -aG dialout $USER`를 실행한 뒤 다시 로그인합니다.
 
 ## 3. 실행
-**모든 터미널에서 먼저 `source ~/omx_logan_ws/src/omx_block_sort/scripts/ros_env.sh`** — ROS 기본 설정 + `~/omx_ws` + 같은 도메인(37)·같은 통신 방식(CycloneDDS, 이 PC 안에서만)을 맞춤.
+**모든 터미널에서 먼저 `source ~/omx_color_sort_ws/src/omx_block_sort/scripts/ros_env.sh`** — ROS 기본 설정 + `~/omx_ws` + 같은 도메인(37)·같은 통신 방식(CycloneDDS, 이 PC 안에서만)을 맞춤.
 팔로워와 실행 화면이 서로 보이려면 둘 다 이걸로 시작해야 하고, 개인 DDS 설정(`CYCLONEDDS_URI`)이 있으면 노드 생성이 실패할 수 있어 이 스크립트가 끔.
 터미널 1 — 팔로워 (포트는 2단계에서 확인한 것으로):
 ```bash
-source ~/omx_logan_ws/src/omx_block_sort/scripts/ros_env.sh
-ros2 launch ~/omx_logan_ws/src/omx_block_sort/launch/follower.launch.py port_name:=/dev/ttyACM0
+source ~/omx_color_sort_ws/src/omx_block_sort/scripts/ros_env.sh
+ros2 launch ~/omx_color_sort_ws/src/omx_block_sort/launch/follower.launch.py port_name:=/dev/ttyACM0
 ```
 터미널 2 — 정책 실행 화면:
 ```bash
-source ~/omx_logan_ws/src/omx_block_sort/scripts/ros_env.sh
+source ~/omx_color_sort_ws/src/omx_block_sort/scripts/ros_env.sh
 # 40k 모델로 시작 (실행 영상도 녹화). 20k로 하려면 v4_color@20000
-~/omx_logan_ws/.venv/bin/python ~/omx_logan_ws/src/omx_block_sort/scripts/policy_run.py --model v4_color@40000 --record
+~/omx_color_sort_ws/.venv/bin/python ~/omx_color_sort_ws/src/omx_block_sort/scripts/policy_run.py --model v4_color@40000 --record
 ```
 화면 위쪽 모델 이름이 `lerobot_act_1208_1003_block_sort_real_v4_color@40000`인지 확인하세요.
 
@@ -64,7 +64,7 @@ source ~/omx_logan_ws/src/omx_block_sort/scripts/ros_env.sh
 
 - 안전장치: 속도 제한, 학습 범위 밖 명령 차단, 팔이 명령을 못 따라가면 멈춤, 접힌 자세 근처에서만 시작합니다.
 - 노트북에 NVIDIA GPU가 없으면 화면에서 실행 방식을 **덩어리**로 바꿉니다. CPU는 추론 한 번에 약 80 ms가 걸려서 매 프레임 추론(앙상블)을 따라가지 못합니다.
-- 화면의 "실행 녹화"를 켜면 영상이 `~/omx_logan_ws/rollouts/`에 남습니다.
+- 화면의 "실행 녹화"를 켜면 영상이 `~/omx_color_sort_ws/rollouts/`에 남습니다.
 
 ## 5. 결과 전달
 20k·40k 모델을 **색별로 5회씩** 실행하고, 실패했다면 어떤 실패인지 적어 주세요:
@@ -73,14 +73,14 @@ source ~/omx_logan_ws/src/omx_block_sort/scripts/ros_env.sh
 - 잡았다가 떨어뜨림
 - 머뭇거림·떨림·멈춤
 
-전달할 파일: `~/omx_logan_ws/models/lerobot_act_1208_1003_block_sort_real_v4_color/checkpoints/*/pretrained_model/eval.csv`
-(실행 녹화를 켰다면 `~/omx_logan_ws/rollouts/`도)
+전달할 파일: `~/omx_color_sort_ws/models/lerobot_act_1208_1003_block_sort_real_v4_color/checkpoints/*/pretrained_model/eval.csv`
+(실행 녹화를 켰다면 `~/omx_color_sort_ws/rollouts/`도)
 
 ## 문제가 생기면
 | 증상 | 확인 |
 |---|---|
-| 모델 목록이 비어 있음 | 압축을 `~/omx_logan_ws`에 풀었는지 (`models/` 폴더가 생겨야 함) |
-| "LeRobot 추론 서버 시작 실패" | `.venv_lerobot` 설치 확인: `~/omx_logan_ws/.venv_lerobot/bin/python -c "import lerobot"` |
+| 모델 목록이 비어 있음 | 압축을 `~/omx_color_sort_ws`에 풀었는지 (`models/` 폴더가 생겨야 함) |
+| "LeRobot 추론 서버 시작 실패" | `.venv_lerobot` 설치 확인: `~/omx_color_sort_ws/.venv_lerobot/bin/python -c "import lerobot"` |
 | 카메라가 안 나옴 | `ls /dev/v4l/by-id/`, 다른 프로그램이 카메라를 쓰고 있지 않은지 |
 | "error creating node"로 바로 종료 | `source …/scripts/ros_env.sh`로 시작했는지 (`echo $CYCLONEDDS_URI`가 비어 있어야 함), `ros-jazzy-rmw-cyclonedds-cpp` 설치 |
 | 화면에 "팔로워 신호 없음" | 팔로워 터미널도 `ros_env.sh`로 시작했는지 (도메인·통신 방식이 같아야 보임) |

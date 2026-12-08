@@ -5,14 +5,14 @@
   ros2 launch open_manipulator_bringup omx_l_leader_ai.launch.py port_name:=/dev/ttyACM0
 실행 (터미널 2):
   source /opt/ros/jazzy/setup.bash
-  ~/omx_logan_ws/.venv/bin/python scripts/teleop_leader.py
+  ~/omx_color_sort_ws/.venv/bin/python scripts/teleop_leader.py
 
 리더 → /leader/joint_trajectory (6개: joint1-5, gripper_joint_1, 그리퍼 반전 적용된 팔로워 목표값)
 → 속도 제한 → 시뮬 팔로워 ctrl. 녹화 시 이 ctrl이 action으로 저장된다 (collect_demos.py와 같은 HDF5 형식).
 
 화면: 상단 RGB / 상단 깊이 / 손목 카메라 + 조작 패널(수동 조그, 리더 캘리브레이션)
 키 (카메라 창): r 녹화 시작/저장, d 녹화 버리기, n 새 배치(새 seed), space 일시정지, s 스냅샷, q 종료
-보정값: ~/omx_logan_ws/config/leader_calib.yaml (캘리브레이션 탭에서 생성, 시작 시 자동 로드)
+보정값: ~/omx_color_sort_ws/config/leader_calib.yaml (캘리브레이션 탭에서 생성, 시작 시 자동 로드)
 """
 import argparse
 import os
@@ -88,7 +88,7 @@ def main():
     ap.add_argument('--joint-states', action='store_true',
                     help='JointState 토픽 사용 (예: /leader/joint_states, 그리퍼 부호 반전)')
     ap.add_argument('--seed', type=int, default=1000)
-    ap.add_argument('--out', default=os.path.expanduser('~/omx_logan_ws/datasets/block_sort_teleop'))
+    ap.add_argument('--out', default=os.path.expanduser('~/omx_color_sort_ws/datasets/block_sort_teleop'))
     ap.add_argument('--calib', default=CALIB_PATH, help='리더 보정 파일 (없으면 보정 없이 사용)')
     ap.add_argument('--mode', choices=['full', 'block'], default='full',
                     help='녹화 단위: full = 블럭 4개, block = 블럭 1개 (녹화 탭에서도 전환)')
@@ -291,7 +291,7 @@ def main():
                     recorder.discard()
                     new_layout()
             elif k == ord('s'):
-                d = os.path.expanduser('~/omx_logan_ws/outputs/snapshots')
+                d = os.path.expanduser('~/omx_color_sort_ws/outputs/snapshots')
                 os.makedirs(d, exist_ok=True)
                 cv2.imwrite(os.path.join(d, f'teleop_seed{seed}_{int(time.time())}.png'), frame)
         else:

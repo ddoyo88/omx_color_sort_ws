@@ -1,9 +1,9 @@
 """실제 녹화(real_view.py HDF5)를 MuJoCo 시뮬에서 그대로 재생.
 
-  ~/omx_logan_ws/.venv/bin/python scripts/replay_real_in_sim.py ~/omx_logan_ws/datasets/block_sort_real_v4            # 화면, 0번부터
-  ~/omx_logan_ws/.venv/bin/python scripts/replay_real_in_sim.py ~/omx_logan_ws/datasets/block_sort_real_v4 --ep 12 30
-  ~/omx_logan_ws/.venv/bin/python scripts/replay_real_in_sim.py ~/omx_logan_ws/datasets/block_sort_real_v4 --batch    # 화면 없이 전체 → 성공률
-  ... --save-mp4 ~/omx_logan_ws/rollouts/replay   # 실제·시뮬 나란히 mp4
+  ~/omx_color_sort_ws/.venv/bin/python scripts/replay_real_in_sim.py ~/omx_color_sort_ws/datasets/block_sort_real_v4            # 화면, 0번부터
+  ~/omx_color_sort_ws/.venv/bin/python scripts/replay_real_in_sim.py ~/omx_color_sort_ws/datasets/block_sort_real_v4 --ep 12 30
+  ~/omx_color_sort_ws/.venv/bin/python scripts/replay_real_in_sim.py ~/omx_color_sort_ws/datasets/block_sort_real_v4 --batch    # 화면 없이 전체 → 성공률
+  ... --save-mp4 ~/omx_color_sort_ws/rollouts/replay   # 실제·시뮬 나란히 mp4
 
 장면 복원 (real_layout.py, HDF5는 읽기만 함):
   - 상자: 실물 배치 = 대상 색별 놓은 위치(정기구학) 중앙값

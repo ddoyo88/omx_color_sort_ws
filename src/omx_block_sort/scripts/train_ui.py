@@ -2,14 +2,14 @@
 """모방학습 UI: 녹화한 영상 + 관절 데이터로 경량 ACT를 학습하고, 예측을 영상과 함께 확인한다.
 
 실행:
-  ~/omx_logan_ws/.venv/bin/python scripts/train_ui.py
+  ~/omx_color_sort_ws/.venv/bin/python scripts/train_ui.py
 
-왼쪽:  데이터셋 선택(~/omx_logan_ws/datasets/*) · 학습 설정 · 학습 시작/중지 · 학습된 모델 목록
+왼쪽:  데이터셋 선택(~/omx_color_sort_ws/datasets/*) · 학습 설정 · 학습 시작/중지 · 학습된 모델 목록
 오른쪽 위:   손실 곡선 (학습 L1 · 검증 L1, 정규화된 값)
 오른쪽 아래: 검증 에피소드 재생 — 상단·손목 영상 + 관절 6개: 녹화된 명령(회색) vs 모델 예측(파랑),
              현재 프레임에서 예측한 앞으로 1초 덩어리(주황)
 키: space 재생/정지, a/d 한 프레임, [ ] 이전/다음 에피소드, q 종료
-모델 저장: ~/omx_logan_ws/models/<이름>/{best.pt, last.pt, meta.json, history.json}
+모델 저장: ~/omx_color_sort_ws/models/<이름>/{best.pt, last.pt, meta.json, history.json}
 """
 import glob
 import json
@@ -32,8 +32,8 @@ from omx_block_sort.ui import Screen as _Screen, window_closed  # noqa: E402
 WIN = 'Block Sort - Imitation Learning'
 SW, SH = 1280, 800
 LEFT_W = 400
-DATA_ROOT = os.path.expanduser('~/omx_logan_ws/datasets')
-MODEL_ROOT = os.path.expanduser('~/omx_logan_ws/models')
+DATA_ROOT = os.path.expanduser('~/omx_color_sort_ws/datasets')
+MODEL_ROOT = os.path.expanduser('~/omx_color_sort_ws/models')
 JOINT_NAMES = ('joint1', 'joint2', 'joint3', 'joint4', 'joint5', 'gripper')
 SEC_PER_STEP_32 = 0.6        # 이 노트북에서 batch 32 한 스텝 (다른 프로그램이 CPU를 쓰면 더 느림)
 

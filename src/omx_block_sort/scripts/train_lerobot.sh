@@ -5,10 +5,10 @@
 #   STEPS=2000 scripts/train_lerobot.sh              # 짧게 시험
 #   DATASET=block_sort_real_v3 scripts/train_lerobot.sh
 #
-# 결과: ~/omx_logan_ws/models/lerobot_act_<날짜>_<데이터셋>/checkpoints/<스텝>/pretrained_model
+# 결과: ~/omx_color_sort_ws/models/lerobot_act_<날짜>_<데이터셋>/checkpoints/<스텝>/pretrained_model
 # 학습 설정(배치·스텝)은 RTX 4050 Laptop(6 GB) 기준 시작값 — 실측 후 조정 (UNVERIFIED).
 set -euo pipefail
-WS="$HOME/omx_logan_ws"
+WS="$HOME/omx_color_sort_ws"
 PY="$WS/.venv_lerobot/bin"
 DATASET="${DATASET:-block_sort_real_v2}"
 STEPS="${STEPS:-40000}"

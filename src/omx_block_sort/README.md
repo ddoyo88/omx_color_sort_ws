@@ -65,15 +65,15 @@ docs/
 
 ## 실행
 ```bash
-cd ~/omx_logan_ws/src/omx_block_sort
-PY=~/omx_logan_ws/.venv/bin/python      # mujoco, h5py, opencv, imageio
+cd ~/omx_color_sort_ws/src/omx_block_sort
+PY=~/omx_color_sort_ws/.venv/bin/python      # mujoco, h5py, opencv, imageio
 
 $PY scripts/sim_ui.py                                # 3D 뷰어 + 카메라 UI (space/n/s/q)
-$PY scripts/collect_demos.py --episodes 50           # → ~/omx_logan_ws/datasets/block_sort_sim
+$PY scripts/collect_demos.py --episodes 50           # → ~/omx_color_sort_ws/datasets/block_sort_sim
 $PY scripts/collect_demos.py --episodes 200 --per-block   # 블럭 1개 단위 (배치 1번 → 에피소드 4개, 블럭마다 홈 복귀)
-$PY scripts/replay_episode.py ~/omx_logan_ws/datasets/block_sort_sim/episode_0000.hdf5
+$PY scripts/replay_episode.py ~/omx_color_sort_ws/datasets/block_sort_sim/episode_0000.hdf5
 ```
-venv 처음 만들 때: `python3 -m venv ~/omx_logan_ws/.venv && ~/omx_logan_ws/.venv/bin/pip install mujoco h5py imageio imageio-ffmpeg opencv-python pyyaml reportlab fonttools`
+venv 처음 만들 때: `python3 -m venv ~/omx_color_sort_ws/.venv && ~/omx_color_sort_ws/.venv/bin/pip install mujoco h5py imageio imageio-ffmpeg opencv-python pyyaml reportlab fonttools`
 (UI 창이 필요하므로 `opencv-python-headless`가 아닌 `opencv-python`)
 
 ## 리더로 직접 시연하기 (teleop)
@@ -84,8 +84,8 @@ ros2 launch open_manipulator_bringup omx_l_leader_ai.launch.py port_name:=/dev/t
 
 # 터미널 2: 시뮬 + 카메라 UI
 source /opt/ros/jazzy/setup.bash
-cd ~/omx_logan_ws/src/omx_block_sort
-~/omx_logan_ws/.venv/bin/python scripts/teleop_leader.py        # → ~/omx_logan_ws/datasets/block_sort_teleop
+cd ~/omx_color_sort_ws/src/omx_block_sort
+~/omx_color_sort_ws/.venv/bin/python scripts/teleop_leader.py        # → ~/omx_color_sort_ws/datasets/block_sort_teleop
 ```
 | 키 | 동작 |
 |---|---|
@@ -105,7 +105,7 @@ cd ~/omx_logan_ws/src/omx_block_sort
 1. 탭을 열면 시뮬 팔이 **기준 자세(모든 관절 0)** 로 이동한다
 2. 리더를 같은 자세로 맞추고 **① 영점 캡처** → 관절별 오프셋 (0.3 rad 넘으면 경고)
 3. 리더 트리거를 놓고 **② 그리퍼 놓음**, 끝까지 당기고 **③ 그리퍼 당김** → 시뮬 그리퍼 0.5(열림)–0(닫힘)으로 매핑
-4. **저장** → `~/omx_logan_ws/config/leader_calib.yaml` (다음 실행부터 자동 로드)
+4. **저장** → `~/omx_color_sort_ws/config/leader_calib.yaml` (다음 실행부터 자동 로드)
 5. **리더로 확인** → 리더 모드로 돌아가 시뮬 팔이 같은 자세인지 확인
 
 - 입력 토픽: `/leader/joint_trajectory` (리더 launch의 `joint_trajectory_command_broadcaster`가 그리퍼 반전까지 적용한 **팔로워 목표값**, ROBOTIS physical_ai와 같은 액션 정의)
@@ -123,12 +123,12 @@ cd ~/omx_logan_ws/src/omx_block_sort
 ros2 launch open_manipulator_bringup omx_l_leader_ai.launch.py port_name:=/dev/ttyACM0
 # 터미널 2: 실제 팔로워 — 명령 토픽을 /follower/joint_trajectory로 바꾼 launch (~/omx_ws 원본은 그대로 include)
 #   real_view.py가 리더 명령을 속도 제한해서 중계 → real_view를 켜기 전엔 팔로워가 움직이지 않음
-ros2 launch ~/omx_logan_ws/src/omx_block_sort/launch/follower.launch.py port_name:=/dev/ttyACM1
+ros2 launch ~/omx_color_sort_ws/src/omx_block_sort/launch/follower.launch.py port_name:=/dev/ttyACM1
 #   (ROBOTIS 원본 omx_f_follower_ai.launch.py도 됨: 팔로워가 리더를 직접 따라가고, 속도 조절은 안 됨)
 # 터미널 3: 실제 카메라 + 관절값 화면
 source /opt/ros/jazzy/setup.bash
-cd ~/omx_logan_ws/src/omx_block_sort
-~/omx_logan_ws/.venv/bin/python scripts/real_view.py [--mode block]   # → ~/omx_logan_ws/datasets/block_sort_real
+cd ~/omx_color_sort_ws/src/omx_block_sort
+~/omx_color_sort_ws/.venv/bin/python scripts/real_view.py [--mode block]   # → ~/omx_color_sort_ws/datasets/block_sort_real
 ```
 | 카메라 | 장치 (`/dev/v4l/by-id`) | 옵션 |
 |---|---|---|
@@ -212,14 +212,14 @@ teleop이 30 Hz로 매 프레임 다음을 함께 저장한다:
 
 ### 녹화 확인 (dataset_viewer.py)
 ```bash
-~/omx_logan_ws/.venv/bin/python scripts/dataset_viewer.py            # 기본: datasets/block_sort_teleop
+~/omx_color_sort_ws/.venv/bin/python scripts/dataset_viewer.py            # 기본: datasets/block_sort_teleop
 ```
 영상 3개 + 관절 6개 그래프(실선 팔로워 각도, 점선 리더 명령, 빨간 세로선 = 현재 시점).
 `space` 재생 · `a/d` 프레임 · `[ ]` 에피소드 · `1/2/4` 속도 · `x` 두 번 = `trash/`로 이동 · 타임라인 클릭 = 이동
 
 ### 녹화 일괄 검사 (check_dataset.py)
 ```bash
-~/omx_logan_ws/.venv/bin/python scripts/check_dataset.py ~/omx_logan_ws/datasets/block_sort_real_v4
+~/omx_color_sort_ws/.venv/bin/python scripts/check_dataset.py ~/omx_color_sort_ws/datasets/block_sort_real_v4
 ```
 에피소드마다 확인하고 문제 있는 것만 출력 (HDF5는 읽기만 함):
 - 프레임 간격(50 ms 초과 비율, 빠진 프레임), 시작·끝 자세가 접힌 자세(`REST_Q`)에서 0.35 rad 안인지
@@ -230,9 +230,9 @@ teleop이 30 Hz로 매 프레임 다음을 함께 저장한다:
 
 ### 실제 녹화를 시뮬에서 재생 (replay_real_in_sim.py)
 ```bash
-~/omx_logan_ws/.venv/bin/python scripts/replay_real_in_sim.py ~/omx_logan_ws/datasets/block_sort_real_v4            # 화면
-~/omx_logan_ws/.venv/bin/python scripts/replay_real_in_sim.py ~/omx_logan_ws/datasets/block_sort_real_v4 --batch    # 전체 → 시뮬 성공률
-~/omx_logan_ws/.venv/bin/python scripts/replay_real_in_sim.py ~/omx_logan_ws/datasets/block_sort_real_v4 --ep 11 --save-mp4 ~/omx_logan_ws/rollouts/replay
+~/omx_color_sort_ws/.venv/bin/python scripts/replay_real_in_sim.py ~/omx_color_sort_ws/datasets/block_sort_real_v4            # 화면
+~/omx_color_sort_ws/.venv/bin/python scripts/replay_real_in_sim.py ~/omx_color_sort_ws/datasets/block_sort_real_v4 --batch    # 전체 → 시뮬 성공률
+~/omx_color_sort_ws/.venv/bin/python scripts/replay_real_in_sim.py ~/omx_color_sort_ws/datasets/block_sort_real_v4 --ep 11 --save-mp4 ~/omx_color_sort_ws/rollouts/replay
 ```
 화면: 위 = 실제 상단·손목, 아래 = 시뮬 상단·손목. 키 `space` 정지 · `a/d` 프레임 · `n/p` 에피소드 · `r` 처음 · `1/2/4` 속도 · `q` 종료.
 
@@ -252,8 +252,8 @@ teleop이 30 Hz로 매 프레임 다음을 함께 저장한다:
 
 ## 모방학습 (train_ui.py, 경량 ACT)
 ```bash
-~/omx_logan_ws/.venv/bin/pip install torch --index-url https://download.pytorch.org/whl/cpu   # 처음 한 번
-~/omx_logan_ws/.venv/bin/python scripts/train_ui.py        # → ~/omx_logan_ws/models/act_<날짜>_<데이터셋>/
+~/omx_color_sort_ws/.venv/bin/pip install torch --index-url https://download.pytorch.org/whl/cpu   # 처음 한 번
+~/omx_color_sort_ws/.venv/bin/python scripts/train_ui.py        # → ~/omx_color_sort_ws/models/act_<날짜>_<데이터셋>/
 ```
 GPU 없는 노트북에서 돌릴 수 있게 원본 ACT를 줄인 버전 (`act_lite.py`):
 | 항목 | 원본 ACT | 경량 ACT |
@@ -280,8 +280,8 @@ GPU 없는 노트북에서 돌릴 수 있게 원본 ACT를 줄인 버전 (`act_l
 
 ## 모방학습 (LeRobot ACT, GPU, 대상 색 입력)
 ```bash
-python3 -m venv ~/omx_logan_ws/.venv_lerobot && ~/omx_logan_ws/.venv_lerobot/bin/pip install lerobot==0.7.0   # 처음 한 번
-~/omx_logan_ws/.venv_lerobot/bin/python scripts/to_lerobot.py --src ~/omx_logan_ws/datasets/block_sort_real_v4 --color-cond
+python3 -m venv ~/omx_color_sort_ws/.venv_lerobot && ~/omx_color_sort_ws/.venv_lerobot/bin/pip install lerobot==0.7.0   # 처음 한 번
+~/omx_color_sort_ws/.venv_lerobot/bin/python scripts/to_lerobot.py --src ~/omx_color_sort_ws/datasets/block_sort_real_v4 --color-cond
 DATASET=block_sort_real_v4_color scripts/train_lerobot.sh      # → models/lerobot_act_<날짜>_<데이터셋>/checkpoints/<스텝>/
 ```
 - `to_lerobot.py`: HDF5 → LeRobot 데이터셋 (`datasets/lerobot/<이름>`). `--color-cond` = `observation.state`에 대상 색 원-핫 4칸 추가(6+4),
@@ -300,12 +300,12 @@ DATASET=block_sort_real_v4_color scripts/train_lerobot.sh      # → models/lero
 ### 다른 PC(현장 노트북)에서 실행
 처음 실행하는 사람용 단계별 안내: [docs/RUN_ON_LAB_PC.md](docs/RUN_ON_LAB_PC.md)
 
-같은 코드(이 저장소 최신)가 `~/omx_logan_ws`에 있으면 **모델 묶음만 옮기면 된다** — 학습 데이터 HDF5(수십 GB)는 필요 없음.
+같은 코드(이 저장소 최신)가 `~/omx_color_sort_ws`에 있으면 **모델 묶음만 옮기면 된다** — 학습 데이터 HDF5(수십 GB)는 필요 없음.
 ```bash
 # 학습 PC
-~/omx_logan_ws/.venv/bin/python scripts/export_model.py <실행 이름> --steps 20000 40000   # → ~/omx_logan_ws/export/<실행 이름>.tar.gz
+~/omx_color_sort_ws/.venv/bin/python scripts/export_model.py <실행 이름> --steps 20000 40000   # → ~/omx_color_sort_ws/export/<실행 이름>.tar.gz
 # 현장 PC
-tar -xzf <실행 이름>.tar.gz -C ~/omx_logan_ws       # → models/<실행 이름>/ → policy_run.py 목록에 나옴
+tar -xzf <실행 이름>.tar.gz -C ~/omx_color_sort_ws       # → models/<실행 이름>/ → policy_run.py 목록에 나옴
 ```
 - 묶음 = `checkpoints/<스텝>/pretrained_model`(스텝당 약 200 MB) + `runtime_meta.json`(명령 범위·시작 자세·녹화 모드).
   이어 학습용 `training_state`(약 400 MB)는 뺌
@@ -320,10 +320,10 @@ tar -xzf <실행 이름>.tar.gz -C ~/omx_logan_ws       # → models/<실행 이
 ## 정책 실행 (policy_run.py)
 ```bash
 # 터미널 1: 팔로워 (follower.launch.py면 리더를 켜 둬도 됨, 원본 launch면 리더 끄기)
-ros2 launch ~/omx_logan_ws/src/omx_block_sort/launch/follower.launch.py port_name:=/dev/ttyACM1
+ros2 launch ~/omx_color_sort_ws/src/omx_block_sort/launch/follower.launch.py port_name:=/dev/ttyACM1
 # 터미널 2
 source /opt/ros/jazzy/setup.bash
-~/omx_logan_ws/.venv/bin/python scripts/policy_run.py [--model @10000] [--start data|home]   # 시뮬: --sim
+~/omx_color_sort_ws/.venv/bin/python scripts/policy_run.py [--model @10000] [--start data|home]   # 시뮬: --sim
 ```
 - 모델 목록: `models/act_*` (경량 ACT) + `models/lerobot_act_*/checkpoints/<스텝>` (LeRobot, 이름 `<실행>@<스텝>`)
 - **대상 색**: 색 입력이 있는 모델(state 10칸)은 패널 색 버튼 / `1`–`4`로 색을 골라야 실행됨 (없는 모델은 안내 표시)

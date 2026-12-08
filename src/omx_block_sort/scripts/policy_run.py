@@ -3,13 +3,13 @@
 
 실제 로봇:
   터미널 1 (팔로워, 명령 토픽 /follower/joint_trajectory — 리더를 켜 둬도 충돌 없음):
-    ros2 launch ~/omx_logan_ws/src/omx_block_sort/launch/follower.launch.py port_name:=/dev/ttyACM1
+    ros2 launch ~/omx_color_sort_ws/src/omx_block_sort/launch/follower.launch.py port_name:=/dev/ttyACM1
     (ROBOTIS 원본 omx_f_follower_ai.launch.py로 띄웠다면 리더 launch는 꺼야 함 — 같은 토픽)
   터미널 2:
     source /opt/ros/jazzy/setup.bash
-    ~/omx_logan_ws/.venv/bin/python scripts/policy_run.py
+    ~/omx_color_sort_ws/.venv/bin/python scripts/policy_run.py
 시뮬 (실제 로봇 전에 같은 화면·같은 제어기로 확인):
-    ~/omx_logan_ws/.venv/bin/python scripts/policy_run.py --sim
+    ~/omx_color_sort_ws/.venv/bin/python scripts/policy_run.py --sim
 
 명령 토픽은 자동 선택: 팔로워가 /follower/joint_trajectory를 받으면 그쪽, 아니면 /leader/joint_trajectory.
 키: r 실행 · space 정지 · h 시작 자세로 · y 성공 · f 실패 · x 판정 안 함 · [ ] 모델 · q 종료
@@ -35,8 +35,8 @@ from omx_block_sort.ui import Screen, window_closed  # noqa: E402
 WIN = 'Block Sort - Policy Run'
 SW, SH = 1280, 800
 REC_W, REC_H = 320, 240          # 녹화 데이터와 같은 크기로 줄인 뒤 정책 입력 크기로 (학습과 같은 경로)
-MODEL_ROOT = os.path.expanduser('~/omx_logan_ws/models')
-ROLLOUT_ROOT = os.path.expanduser('~/omx_logan_ws/rollouts')
+MODEL_ROOT = os.path.expanduser('~/omx_color_sort_ws/models')
+ROLLOUT_ROOT = os.path.expanduser('~/omx_color_sort_ws/rollouts')
 JOINT_LABELS = ('joint1', 'joint2', 'joint3', 'joint4', 'joint5', 'gripper')
 COLOR_KR = {'red': '빨강', 'yellow': '노랑', 'blue': '파랑', 'green': '초록'}
 COLOR_RGB = {'red': (220, 50, 50), 'yellow': (220, 180, 0), 'blue': (40, 90, 220), 'green': (40, 160, 70)}

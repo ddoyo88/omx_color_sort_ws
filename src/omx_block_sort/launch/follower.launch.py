@@ -7,7 +7,7 @@
 → 이 프로그램들이 꺼져 있으면 팔로워는 아무 명령도 받지 않고 제자리 유지.
 
 실행 (~/omx_ws 원본은 수정하지 않음):
-  ros2 launch ~/omx_logan_ws/src/omx_block_sort/launch/follower.launch.py port_name:=/dev/ttyACM1
+  ros2 launch ~/omx_color_sort_ws/src/omx_block_sort/launch/follower.launch.py port_name:=/dev/ttyACM1
 
 telemetry:=true (기본): 모터 부하·전류도 /dynamic_joint_states로 내보냄 (녹화 엑셀용).
   config/omx_f_telemetry.ros2_control.xacro = ROBOTIS omx_f.ros2_control.xacro + 팀 패치

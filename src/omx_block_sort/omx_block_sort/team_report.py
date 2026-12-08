@@ -30,7 +30,7 @@ from pathlib import Path
 import h5py
 import numpy as np
 
-WS = os.path.expanduser('~/omx_logan_ws')
+WS = os.path.expanduser('~/omx_color_sort_ws')
 TEAM_DIR = os.path.join(WS, 'tools', 'team_monitor')
 REPORT_ROOT = os.path.join(WS, 'report')
 JOINTS = ['joint1', 'joint2', 'joint3', 'joint4', 'joint5', 'gripper_joint_1']

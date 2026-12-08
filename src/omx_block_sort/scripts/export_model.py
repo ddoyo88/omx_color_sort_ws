@@ -1,9 +1,9 @@
 """학습한 LeRobot 모델을 다른 PC(같은 코드)로 옮길 묶음 만들기.
 
-  ~/omx_logan_ws/.venv/bin/python scripts/export_model.py lerobot_act_1208_1030_block_sort_real_v4_color --steps 20000 40000
-  → ~/omx_logan_ws/export/<실행 이름>.tar.gz   (스텝마다 약 200 MB)
+  ~/omx_color_sort_ws/.venv/bin/python scripts/export_model.py lerobot_act_1208_1030_block_sort_real_v4_color --steps 20000 40000
+  → ~/omx_color_sort_ws/export/<실행 이름>.tar.gz   (스텝마다 약 200 MB)
 
-받는 PC:  tar -xzf <파일>.tar.gz -C ~/omx_logan_ws     → models/<실행 이름>/... 로 풀림
+받는 PC:  tar -xzf <파일>.tar.gz -C ~/omx_color_sort_ws     → models/<실행 이름>/... 로 풀림
 그다음 policy_run.py 모델 목록에 바로 나옴.
 
 묶는 것: checkpoints/<스텝>/pretrained_model (추론에 필요한 것만, 이어 학습용 training_state 약 400 MB는 뺌)
@@ -18,7 +18,7 @@ import tarfile
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
 from omx_block_sort import lerobot_policy as L  # noqa: E402
 
-WS = os.path.expanduser('~/omx_logan_ws')
+WS = os.path.expanduser('~/omx_color_sort_ws')
 
 
 def main():
@@ -54,7 +54,7 @@ def main():
             tar.add(d, arcname=os.path.relpath(d, WS))
             print('  +', os.path.relpath(d, WS))
     print(f'완료: {out} ({os.path.getsize(out) / 1e6:.0f} MB)')
-    print(f'받는 PC: tar -xzf {os.path.basename(out)} -C ~/omx_logan_ws')
+    print(f'받는 PC: tar -xzf {os.path.basename(out)} -C ~/omx_color_sort_ws')
 
 
 if __name__ == '__main__':

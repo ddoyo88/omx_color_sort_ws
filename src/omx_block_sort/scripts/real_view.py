@@ -7,11 +7,11 @@
     → 팔로워의 arm_controller가 /leader/joint_trajectory를 직접 받아 리더를 따라간다
 실행:
   source /opt/ros/jazzy/setup.bash
-  ~/omx_logan_ws/.venv/bin/python scripts/real_view.py [--mode block]
+  ~/omx_color_sort_ws/.venv/bin/python scripts/real_view.py [--mode block]
 
 녹화 (시뮬 teleop과 같은 HDF5 형식, sim=False, 이미지 320x240, 깊이 없음):
   observations/qpos, qvel = 팔로워 /joint_states, action = 리더 명령, images/top, wrist, timestamp
-  → ~/omx_logan_ws/datasets/block_sort_real
+  → ~/omx_color_sort_ws/datasets/block_sort_real
 키: r 녹화 시작(3초 카운트다운) / 한 번 더 → 성공으로 저장
     f 실패로 저장   d 버리기   m 블럭 4개 ↔ 1개 모드   1–4 대상 색(빨·노·파·초)
     s 스냅샷   q 종료 (녹화 중이면 버림)
@@ -348,14 +348,14 @@ def main():
     ap.add_argument('--max-vel', type=float, default=1.0, help='팔로워 속도 제한 rad/s (중계 모드)')
     ap.add_argument('--mode', choices=('full', 'block'), default='block', help='녹화 단위: 블럭 1개(색별, 기본) / 4개')
     ap.add_argument('--rec-size', default='320x240', help='저장 이미지 크기 (시뮬 데이터와 같게 320x240)')
-    ap.add_argument('--out', default=os.path.expanduser('~/omx_logan_ws/datasets/block_sort_real'))
+    ap.add_argument('--out', default=os.path.expanduser('~/omx_color_sort_ws/datasets/block_sort_real'))
     ap.add_argument('--random-target', action=argparse.BooleanOptionalAction, default=True,
                     help='블럭 1개 모드 대상 색: 4색을 섞은 묶음에서 하나씩 (성공 저장마다 다음 색, 실패면 같은 색)')
     ap.add_argument('--rest-tol', type=float, default=0.35,
                     help='녹화 시작 조건: 팔로워가 접힌 자세(REST_Q)에서 이 값(rad) 안일 때만. 0이면 검사 안 함')
     ap.add_argument('--excel', action=argparse.BooleanOptionalAction, default=True,
                     help='저장할 때마다 팀 모니터 양식 Excel 보고서 생성 (report/<데이터셋>/<에피소드>/report.xlsx)')
-    ap.add_argument('--snap-dir', default=os.path.expanduser('~/omx_logan_ws/snapshots'))
+    ap.add_argument('--snap-dir', default=os.path.expanduser('~/omx_color_sort_ws/snapshots'))
     args = ap.parse_args()
     rw, rh = (int(v) for v in args.rec_size.split('x'))
 

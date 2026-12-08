@@ -64,7 +64,7 @@ def save(path, buf, seed, mask, **extra_attrs):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--episodes', type=int, default=10)
-    ap.add_argument('--out', default=os.path.expanduser('~/omx_logan_ws/datasets/block_sort_sim'))
+    ap.add_argument('--out', default=os.path.expanduser('~/omx_color_sort_ws/datasets/block_sort_sim'))
     ap.add_argument('--start-seed', type=int, default=0)
     ap.add_argument('--cameras', default='top,wrist')
     ap.add_argument('--depth', default='top', help="깊이 기록 카메라 (빈 문자열=없음)")
