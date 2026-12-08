@@ -34,6 +34,7 @@ omx_block_sort/
   calib.py          리더 보정값 (관절 영점 오프셋, 그리퍼 범위) 로드/저장/적용
   dataset.py        에피소드 HDF5 저장·목록·휴지통 + Recorder(카운트다운·녹화·자동 저장, 블럭 4개/1개 단위)
   coverage.py       커버리지: 블럭 시작 위치 격자(1.5 cm)·회전 분포, 빈 곳 우선 배치 점수, 상단 화면 겹치기
+  layouts.py        배치 모드 녹화를 배치 번호별로 묶기: 배치별 요약, 4색 다 있는 배치만 고르기
   real_layout.py    실제 녹화 → 시뮬 장면 복원: 정기구학, 잡기/놓기 시점, 상단 영상 블럭 검출·호모그래피, 관절2 보정
   highlight.py      대상 색 강조: 고른 색만 컬러, 나머지 흑백 (to_lerobot --highlight, 실행 때 자동)
   act_lite.py       경량 ACT (CPU 학습용): 모델·데이터 로드·학습 루프·Policy(추론)·TemporalEnsemble
@@ -412,6 +413,7 @@ teleop 루프: 물리+녹화 렌더 약 17 ms + UI 약 16 ms (UI는 15 Hz로 갱
   - 1단계(내 노트북): 대상 색 강조 `highlight.py`(고른 색만 컬러) + 밝기 보강 `AUG=1`로 v4 재학습 (`…v4_color_hl_aug`)
   - 2단계(강의장): `real_view.py --layout-mode` 배치 모드로 재녹화 (같은 배치에서 4색, 매번 블럭을 원래 자리로)
   - 리더마다 그리퍼 범위가 달라 강의장 녹화가 "잡기/놓기 없음"으로 나오던 검사 수정 (`grasp_events`)
+  - 배치별 요약(`check_dataset.py`) + 4색 다 있는 배치만 변환(`to_lerobot.py --full-layouts`, `layouts.py`)
 
 ## 다음 할 일
 - [x] 상단 깊이(RGB-D) 카메라
@@ -430,7 +432,8 @@ teleop 루프: 물리+녹화 렌더 약 17 ms + UI 약 16 ms (UI는 15 Hz로 갱
 - [x] 모델에 대상 색 입력 추가 (`to_lerobot.py --color-cond`, 정책 실행 UI 색 버튼)
 - [x] v4 160개 모델(`lerobot_act_1208_1003_…`) 강의장 실행 → 색 입력 무시 확인 ([ISSUES.md](docs/ISSUES.md) #1)
 - [ ] **다음: 색 강조 모델(`…v4_color_hl_aug`) color_check 합격(80% 이상) 확인 → 내보내기 → 강의장 실행**
-- [ ] 강의장 배치 모드 재녹화(`block_sort_lab_v1`, 배치 40 × 4색) → 받아서 `--color-cond --highlight` + `AUG=1` 학습
+- [ ] 강의장 배치 모드 재녹화(`block_sort_lab_v1`, 배치 40 × 4색) → 받아서 배치별 요약 보고 고르기
+  → `--color-cond --highlight --full-layouts` + `AUG=1` 학습
 - [ ] 강의장 노트북 CPU 추론 설정 변경(`git diff`) 받아서 반영 ([ISSUES.md](docs/ISSUES.md) #5)
 - [x] v4 추가 녹화분까지 다시 변환(`--color-cond --overwrite`)·재학습 (12-08 시작)
 - [ ] 시뮬 정책 평가: `policy_run.py --sim` 자동 반복 (자동 반복 2회차 시작 확인 필요) → 25/50/100개 비교

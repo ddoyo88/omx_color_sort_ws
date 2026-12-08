@@ -131,6 +131,8 @@ ros2 launch launch/follower.launch.py \
 - 시작은 항상 **접힌 자세 + 그리퍼 닫힘**. 리더 그리퍼를 쉬는 동안 벌려 두는 습관이 있으면 녹화 전에 닫는다.
 - 강의장 데이터는 내 노트북 데이터(v4)와 **섞지 말고 따로 학습**한다 (조명·상자 위치가 다름, ISSUES.md #3).
 - 다 모으면 검사: `~/omx_color_sort_ws/.venv/bin/python scripts/check_dataset.py ~/omx_color_sort_ws/datasets/block_sort_lab_v1`
+  → 맨 아래 **배치별 요약**: `배치 12: RYBG ✓` (4색 다 있음) / `배치 13: RYB· ✗  없음: green` / 못 쓰는 녹화(실패 저장·움직임 없음)
+- 조명·카메라·상자 위치가 중간에 바뀌었으면 **그때 배치 번호를 메모** (나눠서 학습할 수 있게)
 - 보낼 것: `~/omx_color_sort_ws/datasets/block_sort_lab_v1` 폴더 통째로 (용량이 커서 외장 디스크·클라우드로)
 
 ## 6. 저장 위치
@@ -157,8 +159,9 @@ Excel 시트: 요약 · 시간 탐색 · 관절 상태 · 조작 명령 · 부�
 python3 -m venv ~/omx_color_sort_ws/.venv_lerobot
 ~/omx_color_sort_ws/.venv_lerobot/bin/pip install lerobot==0.7.0
 # HDF5 → LeRobot 데이터셋 (대상 색 입력 + 대상 색 강조 → datasets/lerobot/<데이터셋>_color_hl)
+#   배치 모드 데이터면 --full-layouts: 4색이 모두 성공으로 있는 배치만 (check_dataset.py 배치별 요약과 같은 기준)
 ~/omx_color_sort_ws/.venv_lerobot/bin/python scripts/to_lerobot.py \
-    --src ~/omx_color_sort_ws/datasets/<데이터셋> --color-cond --highlight
+    --src ~/omx_color_sort_ws/datasets/<데이터셋> --color-cond --highlight --full-layouts
 # 학습 (RTX 4050 6 GB: 40k 스텝 약 1시간 40분, 5k마다 저장), AUG=1 밝기 보강
 AUG=1 DATASET=<데이터셋>_color_hl scripts/train_lerobot.sh
 # 색 입력 시험 (로봇 없이): 지시한 색 블럭으로 가는 비율이 80% 이상이어야

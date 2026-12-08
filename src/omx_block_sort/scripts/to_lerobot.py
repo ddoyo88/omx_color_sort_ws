@@ -15,6 +15,7 @@ real_view.py / teleop_leader.py가 저장한 ALOHA형 HDF5를 LeRobot 형식으�
   task                       = "Put the <색> block in the <색> box" (에피소드 attrs target_color)
 
 --color-cond: observation.state 뒤에 대상 색 원-핫 4칸(red, yellow, blue, green)을 붙임 (6+4=10).
+--full-layouts: 배치 모드 녹화(layout_id)에서 4색이 모두 성공으로 있는 배치만 변환 (check_dataset.py 배치별 요약과 같은 기준).
 --highlight: 두 카메라 영상에서 대상 색만 컬러로 남기고 나머지는 흑백 (omx_block_sort/highlight.py).
   출력 이름 뒤에 _hl. 실행 때도 같은 변환을 함 (lerobot_policy.py가 데이터셋 이름의 _hl을 보고 자동 적용).
   색 입력만으로는 모델이 색을 무시했기 때문 (docs/ISSUES.md #1).
@@ -35,18 +36,12 @@ import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from omx_block_sort import highlight as HL  # noqa: E402  (numpy·cv2만 씀)
+from omx_block_sort import layouts as LY  # noqa: E402  (h5py·numpy만 씀)
+from omx_block_sort.layouts import episode_ok  # noqa: E402
 
 COLORS = ('red', 'yellow', 'blue', 'green')
 JOINTS = ['joint1', 'joint2', 'joint3', 'joint4', 'joint5', 'gripper_joint_1']
 CAMS = ('top', 'wrist')
-
-
-def episode_ok(attrs):
-    mask = np.asarray(attrs.get('success_mask', []), bool)
-    target = attrs.get('target_color', '')
-    if attrs.get('mode', '') == 'block' and target in COLORS and mask.size == 4:
-        return bool(mask[COLORS.index(target)])
-    return bool(attrs.get('success', False))
 
 
 def main():
@@ -59,6 +54,8 @@ def main():
     ap.add_argument('--min-motion', type=float, default=0.2,
                     help='팔 관절(1–5) 움직임 범위가 이 값(rad)보다 작은 에피소드는 건너뜀 (실수로 저장한 녹화). 0이면 끔')
     ap.add_argument('--color-cond', action='store_true', help='state에 대상 색 원-핫 4칸 추가 (6+4)')
+    ap.add_argument('--full-layouts', action='store_true',
+                    help='배치 모드 녹화에서 4색이 모두 있는 배치만 (layout_id 없는 녹화는 뺌)')
     ap.add_argument('--highlight', action='store_true', help='대상 색만 컬러, 나머지 흑백 (이름 뒤 _hl)')
     ap.add_argument('--overwrite', action='store_true', help='--out 폴더가 있으면 지우고 다시 만듦')
     args = ap.parse_args()
@@ -71,6 +68,12 @@ def main():
     out = os.path.expanduser(args.out or f'~/omx_color_sort_ws/datasets/lerobot/{name}')
     repo_id = args.repo_id or f'local/{name}'
     paths = sorted(glob.glob(os.path.join(src, 'episode_*.hdf5')))
+    if args.full_layouts:
+        groups = LY.read(paths, args.min_motion)
+        for line in LY.summary_lines(groups):
+            print(line)
+        paths = LY.full_layout_paths(paths, args.min_motion)
+        print(f'--full-layouts: 녹화 {len(paths)}개 사용', flush=True)
     if args.limit:
         paths = paths[:args.limit]
     if not paths:

@@ -10,6 +10,8 @@
   - 놓기: 마지막 벌림 순간의 그리퍼 끝 x, y (MuJoCo 모델 정기구학). 실물 상자 위치는 시뮬과 달라서
     대상 색별 중앙값을 상자 위치로 보고, 가장 가까운 상자가 대상 색이 아니거나 3.5 cm보다 멀면 표시
   - 성공 표시(success_mask[대상 색]), 움직임 0.2 rad 미만(to_lerobot.py가 건너뜀)
+배치 모드 녹화(real_view.py --layout-mode)면 배치별 요약도: 4색이 다 있는지 (RYBG, 없는 색은 ·)
+  → 4색 다 있는 배치만 학습하려면 to_lerobot.py --full-layouts
 """
 import argparse
 import glob
@@ -23,6 +25,7 @@ import numpy as np
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
 from omx_block_sort import scene as S  # noqa: E402
+from omx_block_sort import layouts as LY  # noqa: E402
 from omx_block_sort.real_layout import grasp_events  # noqa: E402
 
 COLORS = ('red', 'yellow', 'blue', 'green')
@@ -131,6 +134,11 @@ def main():
         for r in bad:
             print(f'  {r["ep"]} {r["tgt"]:6s} ' + ' · '.join(r['problems']))
         print(f'  표시된 에피소드 {len(bad)}/{n}' + ('' if bad else ' — 이상 없음'))
+        groups = LY.read(sorted(glob.glob(os.path.join(d, 'episode_*.hdf5'))))
+        if any(k is not None for k in groups):
+            print('  --- 배치별 (R 빨강 Y 노랑 B 파랑 G 초록, · 없음 / 성공 저장·움직임 있는 것만 셈)')
+            for line in LY.summary_lines(groups):
+                print(line)
 
 
 if __name__ == '__main__':

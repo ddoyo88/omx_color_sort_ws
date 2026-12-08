@@ -63,6 +63,8 @@ nvidia-smi                       # GPU 사용 중인지
 #    합격: 지시한 색 블럭으로 감 80% 이상, 색 바꿨을 때 도착 지점 차이 5 cm 이상
 #    (예전 v4_color@40000: 35% / 무작위 32%, 0.9 cm → 색 무시)
 ```
+- 강의장 배치 모드 데이터(`block_sort_lab_v1` 등): ②에서 `check_dataset.py`의 **배치별 요약**을 보고 문제 녹화를 버린 뒤,
+  변환에 `--full-layouts`를 붙이면 4색이 모두 있는 배치만 씀 (v4처럼 배치 번호가 없는 데이터에는 쓰지 않음)
 - 결과: `~/omx_color_sort_ws/models/lerobot_act_<날짜_시각>_block_sort_real_v4_color_hl_aug/checkpoints/<스텝>/`
 - 실행할 때 색 강조는 자동 적용 (모델 데이터셋 이름의 `_hl`을 보고). 실행 화면에 **모델이 보는 영상**(대상 색만 컬러)이 나옴
 - 짧게 시험만: `STEPS=2000 DATASET=block_sort_real_v4_color scripts/train_lerobot.sh`
