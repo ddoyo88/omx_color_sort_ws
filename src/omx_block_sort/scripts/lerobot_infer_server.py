@@ -34,10 +34,18 @@ def main():
     ap.add_argument('--device', default='cuda' if torch.cuda.is_available() else 'cpu')
     args = ap.parse_args()
 
+    out = sys.stdout.buffer
+    sys.stdout = sys.stderr          # 불러오는 동안 라이브러리 출력이 프로토콜(stdout)에 섞이지 않게
+
+    from lerobot.configs.policies import PreTrainedConfig
     from lerobot.policies.act.modeling_act import ACTPolicy
     from lerobot.policies.factory import make_pre_post_processors
 
-    policy = ACTPolicy.from_pretrained(args.model_dir)
+    # ImageNet 백본 가중치를 받지 않음 (학습된 전체 가중치를 바로 덮어씀) → 인터넷 없는 PC에서도 실행
+    cfg = PreTrainedConfig.from_pretrained(args.model_dir)
+    if hasattr(cfg, 'pretrained_backbone_weights'):
+        cfg.pretrained_backbone_weights = None
+    policy = ACTPolicy.from_pretrained(args.model_dir, config=cfg)
     policy.config.device = args.device
     policy.to(args.device).eval()
     pre, post = make_pre_post_processors(policy.config, pretrained_path=args.model_dir,
@@ -46,7 +54,6 @@ def main():
     h, w = policy.config.image_features[cams[0]].shape[1:]
     chunk = policy.config.chunk_size
     sdim = policy.config.input_features['observation.state'].shape[0]
-    out = sys.stdout.buffer
     out.write((json.dumps({'chunk': chunk, 'h': h, 'w': w, 'device': args.device,
                            'cams': [c.rsplit('.', 1)[-1] for c in cams], 'state_dim': sdim}) + '\n').encode())
     out.flush()

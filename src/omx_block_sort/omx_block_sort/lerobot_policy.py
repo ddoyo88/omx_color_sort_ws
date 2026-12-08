@@ -5,7 +5,8 @@
 
 모델 폴더: models/lerobot_act_*/checkpoints/<스텝>/pretrained_model
 안전장치용 통계(명령 범위·시작 자세)는 학습 데이터 HDF5(train_config.json의 데이터셋 이름 →
-datasets/<이름>/episode_*.hdf5)에서 계산한다. 원본은 읽기만 한다.
+datasets/<이름>/episode_*.hdf5)에서 한 번 계산해 models/lerobot_act_*/runtime_meta.json에 저장한다.
+그 뒤로는 json만 읽으므로 모델 폴더만 다른 PC에 복사해도 된다. 원본은 읽기만 한다.
 """
 import glob
 import json
@@ -61,7 +62,8 @@ class LeRobotPolicy:
             self.step = 0
         self.meta = {'datasets': [src], 'train_episodes': episodes, 'backend': 'lerobot'}
         self.history = {'val_loss': []}
-        self.stats = self._stats(episodes)
+        self.stats, info = self._runtime_meta(model_dir, episodes)
+        self.meta.update(info)
 
         cmd = [VENV_PY, SERVER, model_dir] + (['--device', device] if device else [])
         self.proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE)
@@ -75,6 +77,31 @@ class LeRobotPolicy:
         self.needs_target = self.state_dim == 6 + len(COLORS)       # 대상 색을 입력으로 받는 모델
         self.target = None
         self.cfg = {'chunk': info['chunk'], 'img_h': self.h, 'img_w': self.w}
+
+    @classmethod
+    def _runtime_meta(cls, model_dir, episodes):
+        """안전장치 통계 + 학습 데이터 정보. 실행 폴더의 runtime_meta.json에 저장해 두고 다음부터 그것을 씀
+        → 모델 폴더(models/lerobot_act_*)만 다른 PC에 복사해도 HDF5 원본 없이 같은 안전장치로 실행."""
+        run_dir = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(model_dir))))
+        path = os.path.join(run_dir, 'runtime_meta.json')
+        if os.path.exists(path):
+            with open(path) as f:
+                m = json.load(f)
+            stats = {k: np.asarray(m[k], np.float32) for k in ('action_min', 'action_max', 'start_qpos') if k in m}
+            return stats, {'mode': m.get('mode', 'full'), 'real': bool(m.get('real', False))}
+        stats = cls._stats(episodes)
+        info = {'mode': 'full', 'real': False}
+        if episodes:
+            with h5py.File(episodes[0], 'r') as f:
+                info = {'mode': str(f.attrs.get('mode', 'full')), 'real': not bool(f.attrs.get('sim', True))}
+        if stats:
+            try:
+                with open(path, 'w') as f:
+                    json.dump({**{k: np.asarray(v).tolist() for k, v in stats.items()}, **info,
+                               'episodes': len(episodes)}, f, indent=1)
+            except OSError:
+                pass
+        return stats, info
 
     @staticmethod
     def _stats(episodes):

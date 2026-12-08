@@ -66,7 +66,9 @@ def _train_actions(meta):
 
 
 def train_mode(meta):
-    """학습 데이터의 녹화 단위 (block | full) — 첫 학습 에피소드 attrs."""
+    """학습 데이터의 녹화 단위 (block | full) — runtime_meta.json 값, 없으면 첫 학습 에피소드 attrs."""
+    if 'mode' in meta:
+        return meta['mode']
     for p in meta.get('train_episodes', [])[:1]:
         try:
             with h5py.File(p, 'r') as f:
@@ -77,7 +79,9 @@ def train_mode(meta):
 
 
 def trained_on_real(meta):
-    """학습 데이터에 실제 로봇 에피소드가 있는지 (sim attrs 기준, 없으면 폴더 이름)."""
+    """학습 데이터에 실제 로봇 에피소드가 있는지 (runtime_meta.json → sim attrs → 폴더 이름)."""
+    if 'real' in meta:
+        return bool(meta['real'])
     for p in meta.get('train_episodes', [])[:50]:
         try:
             with h5py.File(p, 'r') as f:

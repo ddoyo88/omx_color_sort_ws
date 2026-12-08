@@ -41,6 +41,7 @@ scripts/
   mock_leader.py     가짜 리더 (실제 리더 없이 teleop 시험용, 같은 토픽 발행)
   real_view.py       실제 로봇 보기 + 녹화: 상단·손목 USB 카메라 + 리더/팔로워 관절값 → HDF5
   dataset_viewer.py  녹화 확인: 영상 3개 + 관절 각도 그래프 재생, 잘못된 에피소드 휴지통
+  export_model.py    학습한 LeRobot 모델을 다른 PC로 옮길 묶음(tar.gz, 추론에 필요한 것만)
   check_dataset.py   실제 녹화 일괄 검사: 끊김·시작/끝 자세·잡은 블럭 색(손목 영상)·놓은 상자(정기구학)
   policy_run.py      정책 실행 UI: 실제 OMX(또는 --sim)에서 학습한 모델 실행·성공/실패 기록
   train_ui.py        모방학습 UI: 데이터셋 선택 → 경량 ACT 학습(손실 곡선) → 검증 에피소드에서 예측 확인
@@ -271,6 +272,24 @@ DATASET=block_sort_real_v4_color scripts/train_lerobot.sh      # → models/lero
 - 학습 venv(`.venv_lerobot`, numpy 2·CUDA torch)는 UI venv와 따로 둠 → 실행 때는 `lerobot_infer_server.py`를 자식 프로세스로 띄워
   표준 입출력으로 원시 바이트만 주고받음 (`lerobot_policy.py`)
 
+### 다른 PC(현장 노트북)에서 실행
+같은 코드(이 저장소 최신)가 `~/omx_logan_ws`에 있으면 **모델 묶음만 옮기면 된다** — 학습 데이터 HDF5(수십 GB)는 필요 없음.
+```bash
+# 학습 PC
+~/omx_logan_ws/.venv/bin/python scripts/export_model.py <실행 이름> --steps 20000 40000   # → ~/omx_logan_ws/export/<실행 이름>.tar.gz
+# 현장 PC
+tar -xzf <실행 이름>.tar.gz -C ~/omx_logan_ws       # → models/<실행 이름>/ → policy_run.py 목록에 나옴
+```
+- 묶음 = `checkpoints/<스텝>/pretrained_model`(스텝당 약 200 MB) + `runtime_meta.json`(명령 범위·시작 자세·녹화 모드).
+  이어 학습용 `training_state`(약 400 MB)는 뺌
+- `runtime_meta.json`이 없으면 실행 UI가 HDF5에서 안전장치 통계를 계산하는데, HDF5도 없으면 **범위 검사가 꺼지고
+  시작 자세가 똑바로 선 홈 자세가 됨** → 꼭 이 스크립트로 옮길 것 (모델을 학습 PC에서 한 번 열면 자동으로 만들어짐)
+- 추론 서버는 ImageNet 백본 가중치를 받지 않음 (학습된 가중치로 덮어쓰므로 불필요) → 인터넷 없이 실행
+- 현장 PC에 필요한 것: ROS 2 Jazzy, `.venv`(UI), `.venv_lerobot`(lerobot 0.7.0), 같은 USB 카메라(by-id 이름),
+  그리고 **녹화 때와 같은 카메라·상자·작업대 배치** (가장 중요)
+- 추론 시간(v4 모델): RTX 4050 약 14 ms, CPU 약 80 ms → GPU가 없으면 시간 앙상블(매 프레임 추론, 33 ms 안에 끝나야 함) 대신
+  **덩어리 실행** 방식을 쓸 것
+
 ## 정책 실행 (policy_run.py)
 ```bash
 # 터미널 1: 팔로워 (follower.launch.py면 리더를 켜 둬도 됨, 원본 launch면 리더 끄기)
@@ -346,6 +365,8 @@ teleop 루프: 물리+녹화 렌더 약 17 ms + UI 약 16 ms (UI는 15 Hz로 갱
   실패 저장 0. 사소한 것: 움직임 없음 1개(0009, 변환 때 자동 제외), 접힌 자세로 덜 돌아온 채 저장 6개(0.35–0.85 rad),
   다시 잡기 1개(0068, 복구 성공). 프레임 빠짐(평균 8.5%)은 Excel 보고서 스레드 때문 → 별도 프로세스로 수정
   → 12.7k 스텝에서 멈춘 v4 학습 대신 **v4 160개(159개 사용) 전체 다시 변환·처음부터 40k 학습**
+  → 현장 노트북 실행 준비: 안전장치 통계를 모델 폴더(`runtime_meta.json`)에 저장, 추론 서버가 백본을 인터넷에서 받지 않게,
+  `export_model.py` (HOME을 바꿔 HDF5·캐시 없는 PC를 흉내 낸 시험에서 예측값이 학습 PC와 같음 확인)
 
 ## 다음 할 일
 - [x] 상단 깊이(RGB-D) 카메라

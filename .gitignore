@@ -17,3 +17,4 @@ MUJOCO_LOG.TXT
 .venv_lerobot/
 report/
 snapshots/
+export/
