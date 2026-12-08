@@ -23,10 +23,10 @@ import numpy as np
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
 from omx_block_sort import scene as S  # noqa: E402
+from omx_block_sort.real_layout import grasp_events  # noqa: E402
 
 COLORS = ('red', 'yellow', 'blue', 'green')
 REST_Q = np.array([0.05, -1.85, 1.56, 1.62, 0.0])   # scripts/real_view.py와 같은 값
-OPEN, CLOSED = 0.15, 0.0                             # 리더 그리퍼 명령 (rad): 벌림 > 0.15, 닫힘 < 0
 
 
 def wrist_color(img):
@@ -68,14 +68,13 @@ def check(path, fk):
              'dropped': int(((gap > 0.06) * (np.round(gap / (1 / 30)) - 1)).sum()),
              'start': float(np.abs(q[0, :5] - REST_Q).max()), 'end': float(np.abs(q[-1, :5] - REST_Q).max()),
              'motion': float(np.ptp(q[:, :5], 0).max()), 'problems': []}
-        opens = np.where((ag[1:] > OPEN) & (ag[:-1] <= OPEN))[0] + 1
-        closes = np.where((ag[1:] < CLOSED) & (ag[:-1] >= CLOSED))[0] + 1
-        r['grasps'] = int(((closes > opens[0]) & (closes < opens[-1])).sum()) if len(opens) else 0
-        if len(opens) < 2 or r['grasps'] == 0:
+        r['grip_start'] = float(q[0, 5])
+        ev = grasp_events(ag)          # 리더마다 그리퍼 범위가 달라도 찾음 (docs/ISSUES.md #4)
+        r['grasps'] = ev[2] if ev else 0
+        if ev is None:
             r['problems'].append('잡기/놓기 없음')
             return r
-        place = opens[-1]
-        pick = closes[closes < place][-1]
+        pick, place = ev[0], ev[1]
         hold = min(pick + 10, len(q) - 1)
         r['seen'], r['seen_frac'] = wrist_color(f['observations/images/wrist'][hold])
         r['grip_hold'] = float(q[hold, 5])
@@ -105,6 +104,8 @@ def main():
                 r['problems'].append(f'시작 자세가 접힌 자세에서 {r["start"]:.2f} rad')
             if r['end'] > args.rest_tol:
                 r['problems'].append(f'끝 자세가 접힌 자세에서 {r["end"]:.2f} rad')
+            if r['grip_start'] > 0.3:
+                r['problems'].append(f'그리퍼를 벌린 채 시작 {r["grip_start"]:.2f} (v4 녹화는 닫힌 채 -0.15에서 시작)')
             if r['max_gap'] > 0.25:
                 r['problems'].append(f'끊김 {r["max_gap"] * 1000:.0f} ms')
             if 'seen' in r:

@@ -27,6 +27,7 @@ import numpy as np
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from omx_block_sort import highlight as HL  # noqa: E402
 from omx_block_sort import policy_runner as P  # noqa: E402
 from omx_block_sort import scene as S  # noqa: E402
 from omx_block_sort.dataset import next_index, save_episode  # noqa: E402
@@ -454,16 +455,21 @@ class App:
         tw, th = 430, 322
         view = self.s.io.view()
         r = self.s.runner
+        pol = getattr(r, 'policy', None)
+        hl = getattr(pol, 'target', None) if getattr(pol, 'highlight', False) else None   # 색 강조 모델
         for k, c in enumerate(('top', 'wrist')):
             x, y = 10 + k * (tw + 10), 50
             img = view.get(c)
+            if img is not None and hl:            # 모델이 보는 그대로 (대상 색만 컬러) — 색이 잘 잡히는지 확인용
+                img = HL.apply(np.ascontiguousarray(img, np.uint8).copy(), hl)
             if img is None:
                 s.rect(x, y, x + tw, y + th, (50, 50, 50))
                 s.text('카메라 신호 없음', x + tw / 2, y + th / 2, 15, (255, 140, 140), anchor='mm')
             else:
                 s.paste(cv2.resize(img, (tw, th), interpolation=cv2.INTER_AREA), x, y)
-            s.rect(x, y, x + 70, y + 20, (30, 30, 30))
-            s.text('상단' if c == 'top' else '손목', x + 35, y + 10, 12, (255, 255, 255), anchor='mm')
+            s.rect(x, y, x + (150 if hl else 70), y + 20, (30, 30, 30))
+            s.text(('상단' if c == 'top' else '손목') + (' · 모델이 보는 영상' if hl else ''),
+                   x + (75 if hl else 35), y + 10, 12, (255, 255, 255), anchor='mm')
             if r is not None and r.state == 'running' and k == 0:
                 s.rect(x + tw - 190, y + 6, x + tw - 6, y + 34, (220, 40, 40))
                 s.text(f'● 정책 실행 {time.time() - self.s.run_t0:4.1f}s', x + tw - 98, y + 20, 14,

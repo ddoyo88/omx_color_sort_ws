@@ -15,6 +15,9 @@ real_view.py / teleop_leader.py가 저장한 ALOHA형 HDF5를 LeRobot 형식으�
   task                       = "Put the <색> block in the <색> box" (에피소드 attrs target_color)
 
 --color-cond: observation.state 뒤에 대상 색 원-핫 4칸(red, yellow, blue, green)을 붙임 (6+4=10).
+--highlight: 두 카메라 영상에서 대상 색만 컬러로 남기고 나머지는 흑백 (omx_block_sort/highlight.py).
+  출력 이름 뒤에 _hl. 실행 때도 같은 변환을 함 (lerobot_policy.py가 데이터셋 이름의 _hl을 보고 자동 적용).
+  색 입력만으로는 모델이 색을 무시했기 때문 (docs/ISSUES.md #1).
   ACT는 문장(task)을 입력으로 쓰지 않으므로, 실행 때 고른 색을 모델에 알려 주는 용도.
   기본 출력 이름: <src 폴더 이름>_color
 
@@ -29,6 +32,9 @@ import sys
 
 import h5py
 import numpy as np
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from omx_block_sort import highlight as HL  # noqa: E402  (numpy·cv2만 씀)
 
 COLORS = ('red', 'yellow', 'blue', 'green')
 JOINTS = ['joint1', 'joint2', 'joint3', 'joint4', 'joint5', 'gripper_joint_1']
@@ -53,13 +59,15 @@ def main():
     ap.add_argument('--min-motion', type=float, default=0.2,
                     help='팔 관절(1–5) 움직임 범위가 이 값(rad)보다 작은 에피소드는 건너뜀 (실수로 저장한 녹화). 0이면 끔')
     ap.add_argument('--color-cond', action='store_true', help='state에 대상 색 원-핫 4칸 추가 (6+4)')
+    ap.add_argument('--highlight', action='store_true', help='대상 색만 컬러, 나머지 흑백 (이름 뒤 _hl)')
     ap.add_argument('--overwrite', action='store_true', help='--out 폴더가 있으면 지우고 다시 만듦')
     args = ap.parse_args()
 
     from lerobot.datasets.lerobot_dataset import LeRobotDataset
 
     src = os.path.expanduser(args.src)
-    name = os.path.basename(os.path.normpath(src)) + ('_color' if args.color_cond else '')
+    name = (os.path.basename(os.path.normpath(src)) + ('_color' if args.color_cond else '')
+            + ('_hl' if args.highlight else ''))
     out = os.path.expanduser(args.out or f'~/omx_color_sort_ws/datasets/lerobot/{name}')
     repo_id = args.repo_id or f'local/{name}'
     paths = sorted(glob.glob(os.path.join(src, 'episode_*.hdf5')))
@@ -109,6 +117,10 @@ def main():
                 qpos = np.concatenate([qpos, onehot], 1)
             act = f['action'][:].astype(np.float32)
             imgs = {c: f[f'observations/images/{c}'][:] for c in CAMS}
+            if args.highlight:
+                if color not in COLORS:
+                    sys.exit(f'--highlight: 대상 색 없음 ({os.path.basename(p)})')
+                imgs = {c: HL.apply_seq(v, color) for c, v in imgs.items()}
         for t in range(len(act)):
             frame = {'observation.state': qpos[t], 'action': act[t], 'task': task}
             for c in CAMS:

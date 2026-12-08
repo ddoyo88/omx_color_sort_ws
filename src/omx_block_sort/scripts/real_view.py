@@ -15,6 +15,9 @@
 키: r 녹화 시작(3초 카운트다운) / 한 번 더 → 성공으로 저장
     f 실패로 저장   d 버리기   m 블럭 4개 ↔ 1개 모드   1–4 대상 색(빨·노·파·초)
     s 스냅샷   q 종료 (녹화 중이면 버림)
+배치 모드 (--layout-mode, 색 지정 모델용 데이터 — docs/ISSUES.md #2):
+  같은 블럭 배치에서 4색을 무작위 순서로 하나씩 지시. 성공 저장 후 그 블럭을 원래 자리로 되돌리고 다음 색.
+  4색이 끝나면 "새 배치" 안내. 에피소드 attrs에 layout_id(배치 번호) 저장.
 카메라는 /dev/v4l/by-id 이름으로 찾는다 (USB 꽂는 순서가 바뀌어도 같은 카메라).
 """
 import argparse
@@ -177,10 +180,13 @@ class RobotListener(Node):
             return self.leader, self.leader_t, self.follower, self.follower_vel, self.follower_t
 
 
-def target_badge(img, color, rec):
-    """상단 화면 왼쪽 아래: 이번에 넣을 블럭 색 (블럭 1개 모드)."""
+def target_badge(img, color, rec, note=''):
+    """상단 화면 왼쪽 아래: 이번에 넣을 블럭 색 (블럭 1개 모드). note: 배치 모드 진행 (예: '배치 3 · 2/4')."""
     c = Canvas(img)
     col = COLOR_RGB[color]
+    if note:
+        c.rect(10, H - 90, 250, H - 62, fill=(30, 30, 30), radius=6)
+        c.text(note, 130, H - 76, 16, (255, 255, 255), bold=True, anchor='mm')
     c.rect(10, H - 58, 250, H - 10, fill=col, radius=8)
     fg = (30, 30, 30) if color == 'yellow' else (255, 255, 255)
     c.text(f'대상: {COLOR_KR[color]} 블럭', 130, H - 34, 22, fg, bold=True, anchor='mm')
@@ -351,6 +357,8 @@ def main():
     ap.add_argument('--out', default=os.path.expanduser('~/omx_color_sort_ws/datasets/block_sort_real'))
     ap.add_argument('--random-target', action=argparse.BooleanOptionalAction, default=True,
                     help='블럭 1개 모드 대상 색: 4색을 섞은 묶음에서 하나씩 (성공 저장마다 다음 색, 실패면 같은 색)')
+    ap.add_argument('--layout-mode', action='store_true',
+                    help='배치 모드: 같은 배치에서 4색을 하나씩 (성공하면 블럭을 원래 자리로 되돌리고 다음 색), 4색 끝나면 새 배치')
     ap.add_argument('--rest-tol', type=float, default=0.35,
                     help='녹화 시작 조건: 팔로워가 접힌 자세(REST_Q)에서 이 값(rad) 안일 때만. 0이면 검사 안 함')
     ap.add_argument('--excel', action=argparse.BooleanOptionalAction, default=True,
@@ -384,14 +392,31 @@ def main():
             bag.extend(random.sample(range(len(S.COLOR_NAMES)), len(S.COLOR_NAMES)))
         return bag.pop()
     state = {'target': next_color() if args.random_target else 0}
+    # 배치 모드: 이번 배치에서 성공한 색, 배치 번호 (이어서 녹화하면 저장된 것 다음 번호부터)
+    layout = {'id': 0, 'done': []}
+    if args.layout_mode:
+        import h5py
+        ids = []
+        for p in episode_paths(args.out):
+            with h5py.File(p, 'r') as f:
+                ids.append(int(f.attrs.get('layout_id', -1)))
+        layout['id'] = max(ids, default=-1) + 1
+        state['target'] = random.randrange(len(S.COLOR_NAMES))
+        print(f'[real_view] 배치 모드: 배치 {layout["id"]}부터 (같은 배치에서 4색, 매번 블럭을 원래 자리로)', flush=True)
+
+    def layout_note():
+        return f'배치 {layout["id"]} · {len(layout["done"]) + 1}/4색' if args.layout_mode else ''
     stats = {'loop_fps': 0.0, 'stale': 0}
     relay = {'connected': False, 'checked': 0.0, 'follow': True, 'max_vel': args.max_vel}
 
     def begin_meta():
         stats['stale'] = 0
         tgt = S.COLOR_NAMES[state['target']] if rec.mode == 'block' else None
-        return {'sim': False, 'target_color': tgt, 'image_size': (rw, rh),
+        meta = {'sim': False, 'target_color': tgt, 'image_size': (rw, rh),
                 'camera_devices': [os.path.basename(c.path or '') for c in cams.values()]}
+        if args.layout_mode:
+            meta['layout_id'] = layout['id']
+        return meta
     rec.begin_hook = begin_meta
 
     report_jobs = []   # Excel 보고서 자식 프로세스 (끝난 것은 저장 때마다 정리)
@@ -422,7 +447,19 @@ def main():
             mev = motor.between(int(t0 * 1e9), int(t1 * 1e9) + 50_000_000)
             report_jobs.append(team_report.build_async(path, mev, t0))
             report_jobs[:] = [p for p in report_jobs if p.poll() is None]
-        if saved and rec.mode == 'block' and success:   # 다음 색으로
+        if saved and rec.mode == 'block' and success and args.layout_mode:
+            layout['done'].append(S.COLOR_NAMES[state['target']])
+            left = [i for i, c in enumerate(S.COLOR_NAMES) if c not in layout['done']]
+            if not left:                                   # 4색 끝 → 새 배치
+                layout['id'] += 1
+                layout['done'] = []
+                left = list(range(len(S.COLOR_NAMES)))
+                rec.msg += f'  · 배치 끝! 블럭 4개를 새 자리에 놓으세요 (배치 {layout["id"]})'
+            else:
+                rec.msg += '  · 블럭을 원래 자리로 되돌리세요'
+            state['target'] = random.choice(left)
+            rec.msg += f'  · 다음 대상: {COLOR_KR[S.COLOR_NAMES[state["target"]]]}'
+        elif saved and rec.mode == 'block' and success:   # 다음 색으로
             state['target'] = next_color() if args.random_target else (state['target'] + 1) % len(S.COLOR_NAMES)
             rec.msg += f'  · 다음 대상: {COLOR_KR[S.COLOR_NAMES[state["target"]]]}'
 
@@ -471,7 +508,7 @@ def main():
 
             top = tile(cams['top'], *frames['top'], '상단 카메라 (실제)')
             if rec.mode == 'block':
-                top = target_badge(top, S.COLOR_NAMES[state['target']], rec)
+                top = target_badge(top, S.COLOR_NAMES[state['target']], rec, layout_note())
             wrist = tile(cams['wrist'], *frames['wrist'], '손목 카메라 (실제)')
             screen = np.vstack([np.hstack([top, wrist]),
                                 panel(robot, rec, S.COLOR_NAMES[state['target']], stats, buttons, relay)])

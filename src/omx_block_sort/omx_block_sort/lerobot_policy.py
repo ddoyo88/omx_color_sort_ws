@@ -17,6 +17,8 @@ import cv2
 import h5py
 import numpy as np
 
+from . import highlight as HL
+
 WS = os.path.expanduser('~/omx_color_sort_ws')
 COLORS = ('red', 'yellow', 'blue', 'green')   # to_lerobot.py --color-cond 원-핫 순서
 VENV_PY = os.path.join(WS, '.venv_lerobot', 'bin', 'python')
@@ -52,15 +54,19 @@ class LeRobotPolicy:
         with open(os.path.join(model_dir, 'train_config.json')) as f:
             tc = json.load(f)
         ds_name = os.path.basename(os.path.normpath(tc['dataset']['root'] or tc['dataset']['repo_id']))
-        if ds_name.endswith('_color'):                               # --color-cond 변환본 → 같은 원본
-            ds_name = ds_name[:-len('_color')]
+        # 변환 이름 꼬리 (to_lerobot.py): _color = 색 원-핫 입력, _hl = 대상 색만 컬러로 남긴 영상
+        self.highlight = ds_name.endswith('_hl')
+        for suffix in ('_hl', '_color'):                             # 변환본 → 같은 HDF5 원본
+            if ds_name.endswith(suffix):
+                ds_name = ds_name[:-len(suffix)]
         src = os.path.join(WS, 'datasets', ds_name)                  # 변환 전 HDF5 원본
         episodes = sorted(glob.glob(os.path.join(src, 'episode_*.hdf5')))
         try:
             self.step = int(os.path.basename(os.path.dirname(model_dir)))
         except ValueError:
             self.step = 0
-        self.meta = {'datasets': [src], 'train_episodes': episodes, 'backend': 'lerobot'}
+        self.meta = {'datasets': [src], 'train_episodes': episodes, 'backend': 'lerobot',
+                     'highlight': self.highlight}
         self.history = {'val_loss': []}
         self.stats, info = self._runtime_meta(model_dir, episodes)
         self.meta.update(info)
@@ -132,6 +138,8 @@ class LeRobotPolicy:
             img = images[c]
             if img.shape[:2] != (self.h, self.w):
                 img = cv2.resize(img, (self.w, self.h), interpolation=cv2.INTER_AREA)
+            if self.highlight:                                       # 학습 때와 같은 변환 (대상 색만 컬러)
+                img = HL.apply(np.ascontiguousarray(img, np.uint8).copy(), self.target)
             parts.append(np.ascontiguousarray(img, np.uint8).tobytes())
         self.proc.stdin.write(b''.join(parts))
         self.proc.stdin.flush()

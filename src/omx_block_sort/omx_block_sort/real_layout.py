@@ -63,8 +63,20 @@ def fit_j2_offset(fk, pick_qs, iters=20):
 def grasp_events(grip_cmd):
     """리더 그리퍼 명령 → (마지막 잡기 프레임, 마지막 놓기 프레임, 잡기 횟수). 없으면 None."""
     g = np.asarray(grip_cmd)
-    opens = np.where((g[1:] > GRIP_OPEN_CMD) & (g[:-1] <= GRIP_OPEN_CMD))[0] + 1
-    closes = np.where((g[1:] < GRIP_CLOSE_CMD) & (g[:-1] >= GRIP_CLOSE_CMD))[0] + 1
+    ev = _grasp_events(g, GRIP_OPEN_CMD, GRIP_CLOSE_CMD)
+    if ev is None and np.ptp(g) > 0.3:
+        # 리더마다 그리퍼 값 범위가 다름: 내 리더는 닫힘 -0.18 / 벌림 0.63, 강의장 리더는 닫힘 0.0–0.13 / 벌림 0.5–0.7
+        # (docs/ISSUES.md #4) → 고정 기준으로 못 찾으면 이 녹화의 범위 기준 닫힘 25% / 벌림 40% 지점으로 다시 찾음
+        lo, hi = float(g.min()), float(g.max())
+        ev = _grasp_events(g, lo + 0.4 * (hi - lo), lo + 0.25 * (hi - lo))
+    return ev
+
+
+def _grasp_events(g, open_th, close_th):
+    opens = np.where((g[1:] > open_th) & (g[:-1] <= open_th))[0] + 1
+    if g[0] > open_th:          # 그리퍼를 벌린 채 시작 (강의장 리더) → 처음부터 벌림으로 봄
+        opens = np.concatenate([[0], opens])
+    closes = np.where((g[1:] < close_th) & (g[:-1] >= close_th))[0] + 1
     if len(opens) < 2:
         return None
     place = opens[-1]
