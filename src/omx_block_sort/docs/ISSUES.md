@@ -56,7 +56,7 @@
     ```bash
     cd ~/omx_color_sort_ws
     nohup ~/omx_color_sort_ws/.venv_lerobot/bin/lerobot-train --resume=true \
-      --config_path=~/omx_color_sort_ws/models/lerobot_act_1208_2202_block_sort_real_v4_color_hl_aug/checkpoints/last/pretrained_model/train_config.json \
+      --config_path=$HOME/omx_color_sort_ws/models/lerobot_act_1208_2202_block_sort_real_v4_color_hl_aug/checkpoints/last/pretrained_model/train_config.json \
       >> models/train_v4_color_hl_aug.log 2>&1 &
     ```
   - 남은 일 (12-09): 학습 이어서 → 20k·30k·40k 전체 장면 color_check → 좋은 2개 내보내기(`export_model.py`) → 강의장 실물 실행
