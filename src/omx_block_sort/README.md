@@ -431,7 +431,8 @@ teleop 루프: 물리+녹화 렌더 약 17 ms + UI 약 16 ms (UI는 15 Hz로 갱
 - [x] 실제 시연 추가 수집 (v3 색 순서 고정, v4 대상 색 무작위 108개+)
 - [x] 모델에 대상 색 입력 추가 (`to_lerobot.py --color-cond`, 정책 실행 UI 색 버튼)
 - [x] v4 160개 모델(`lerobot_act_1208_1003_…`) 강의장 실행 → 색 입력 무시 확인 ([ISSUES.md](docs/ISSUES.md) #1)
-- [ ] **다음(12-09): 색 강조 모델(`lerobot_act_1208_2202_…v4_color_hl_aug`) 20k·30k·40k color_check → 내보내기 → 강의장 실행**
+- [ ] **다음(12-09): 색 강조 모델(`lerobot_act_1208_2202_…v4_color_hl_aug`) 15k에서 이어 학습(`--resume`, [ISSUES.md](docs/ISSUES.md) #1)
+  → 20k·30k·40k color_check → 내보내기 → 강의장 실행**
   (5k 중간 시험: 학습 장면 81%, 강의장 장면 95% — 예전 모델 35%/38%)
 - [ ] 강의장 배치 모드 재녹화(`block_sort_lab_v1`, 배치 40 × 4색) → 받아서 배치별 요약 보고 고르기
   → `--color-cond --highlight --full-layouts` + `AUG=1` 학습
