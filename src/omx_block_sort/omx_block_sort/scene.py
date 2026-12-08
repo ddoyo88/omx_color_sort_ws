@@ -71,8 +71,14 @@ def omx_xml_path():
     return _DEFAULT_OMX
 
 
+# 실물 상자 배치로 바꿀 때 (replay_real_in_sim.py): {색: (x, y)}. None이면 아래 BIN_GRID 배치
+BIN_XY_OVERRIDE = None
+
+
 def bin_positions():
     """COLOR_NAMES 순서의 상자 중심 (N, 2). 상자는 축 정렬(회전 0)."""
+    if BIN_XY_OVERRIDE is not None:
+        return np.array([BIN_XY_OVERRIDE[c] for c in COLOR_NAMES], np.float64)
     pitch = BIN_OUTER + BIN_GAP
     cx, cy = BIN_GRID_CENTER
     out = []

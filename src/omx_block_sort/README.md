@@ -34,6 +34,7 @@ omx_block_sort/
   calib.py          리더 보정값 (관절 영점 오프셋, 그리퍼 범위) 로드/저장/적용
   dataset.py        에피소드 HDF5 저장·목록·휴지통 + Recorder(카운트다운·녹화·자동 저장, 블럭 4개/1개 단위)
   coverage.py       커버리지: 블럭 시작 위치 격자(1.5 cm)·회전 분포, 빈 곳 우선 배치 점수, 상단 화면 겹치기
+  real_layout.py    실제 녹화 → 시뮬 장면 복원: 정기구학, 잡기/놓기 시점, 상단 영상 블럭 검출·호모그래피, 관절2 보정
   act_lite.py       경량 ACT (CPU 학습용): 모델·데이터 로드·학습 루프·Policy(추론)·TemporalEnsemble
 scripts/
   sim_ui.py          자동 시연 보기: 3D 뷰어 + 카메라 상태 UI
@@ -41,6 +42,7 @@ scripts/
   mock_leader.py     가짜 리더 (실제 리더 없이 teleop 시험용, 같은 토픽 발행)
   real_view.py       실제 로봇 보기 + 녹화: 상단·손목 USB 카메라 + 리더/팔로워 관절값 → HDF5
   dataset_viewer.py  녹화 확인: 영상 3개 + 관절 각도 그래프 재생, 잘못된 에피소드 휴지통
+  replay_real_in_sim.py  실제 녹화를 시뮬에서 재생 (블럭·상자 위치 복원, 실제·시뮬 나란히, 시뮬 성공 판정)
   export_model.py    학습한 LeRobot 모델을 다른 PC로 옮길 묶음(tar.gz, 추론에 필요한 것만)
   check_dataset.py   실제 녹화 일괄 검사: 끊김·시작/끝 자세·잡은 블럭 색(손목 영상)·놓은 상자(정기구학)
   policy_run.py      정책 실행 UI: 실제 OMX(또는 --sim)에서 학습한 모델 실행·성공/실패 기록
@@ -141,6 +143,7 @@ cd ~/omx_logan_ws/src/omx_block_sort
 
 ### 실제 로봇 녹화
 처음 해 보는 사람용 단계별 안내: [docs/DATA_COLLECTION.md](docs/DATA_COLLECTION.md)
+녹화 → 검사 → 학습 → 실물 실행 명령어 모음: [docs/TRAIN_AND_RUN.md](docs/TRAIN_AND_RUN.md)
 
 | 키 | 동작 |
 |---|---|
@@ -224,6 +227,25 @@ teleop이 30 Hz로 매 프레임 다음을 함께 저장한다:
 - **놓은 상자**: 마지막 벌림 순간 그리퍼 끝 x, y (MuJoCo 정기구학). 실물 상자 배치는 시뮬과 달라
   대상 색별 중앙값을 상자 위치로 보고, 가장 가까운 상자가 대상 색인지 + 3.5 cm 안인지
 - 실패 저장, 움직임 없음(변환 때 제외), 다시 잡기(실패 후 복구)
+
+### 실제 녹화를 시뮬에서 재생 (replay_real_in_sim.py)
+```bash
+~/omx_logan_ws/.venv/bin/python scripts/replay_real_in_sim.py ~/omx_logan_ws/datasets/block_sort_real_v4            # 화면
+~/omx_logan_ws/.venv/bin/python scripts/replay_real_in_sim.py ~/omx_logan_ws/datasets/block_sort_real_v4 --batch    # 전체 → 시뮬 성공률
+~/omx_logan_ws/.venv/bin/python scripts/replay_real_in_sim.py ~/omx_logan_ws/datasets/block_sort_real_v4 --ep 11 --save-mp4 ~/omx_logan_ws/rollouts/replay
+```
+화면: 위 = 실제 상단·손목, 아래 = 시뮬 상단·손목. 키 `space` 정지 · `a/d` 프레임 · `n/p` 에피소드 · `r` 처음 · `1/2/4` 속도 · `q` 종료.
+
+실제 녹화에는 블럭 위치가 없어서 장면을 복원한다 (`real_layout.py`, 결과 `config/real_layout_<데이터셋>.json`):
+- **대상 블럭** = 잡은 순간 그리퍼 끝 위치·손가락 방향 (정기구학)
+- **나머지 블럭** = 첫 프레임 상단 영상 색 검출 → 영상→작업대 호모그래피.
+  호모그래피는 "잡은 위치(정기구학) ↔ 첫 프레임 대상 블럭 픽셀" 쌍 110개로 맞춤 (오차 중앙값 4.3 mm). 바닥에 없는 색은 이미 상자 안
+- **상자** = 대상 색별 놓은 위치 중앙값 (실물 배치는 시뮬 기본값과 다름: 빨 (0.213, -0.052) · 노 (0.140, -0.052) · 파 (0.205, -0.138) · 초 (0.136, -0.133))
+- **관절 보정**: 그리퍼 실물 0점 -0.15 → 시뮬 0 (+0.15). 관절2는 실물 값을 그대로 넣으면 잡을 때 손가락이 블럭 위에 떠서,
+  잡는 순간 손가락 끝이 바닥 위 0.8 cm가 되도록 데이터에서 맞춤 → **+0.080 rad** (잔차 4.4 mm).
+  관절3·4 보정 조합은 상자 중심 간격이 상자 폭(7 cm)보다 작아져 물리적으로 맞지 않아 제외
+- 주의: 시뮬 `grasp` site는 손가락 끝이 아니라 **손가락 끝보다 약 4.3 cm 위** (link6/7 메쉬 최저점 실측)
+- 재생은 녹화된 리더 명령(`--source action`, 기본) 또는 실제 측정 관절값(`--source qpos`)을 30 Hz로 넣고, 끝에서 대상 블럭이 대상 상자 안인지 판정
 
 ## 모방학습 (train_ui.py, 경량 ACT)
 ```bash
