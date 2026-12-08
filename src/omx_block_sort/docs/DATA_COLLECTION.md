@@ -70,6 +70,11 @@ ros2 launch launch/follower.launch.py \
 
 ## 5. 녹화하는 방법
 
+> **색 지정 모델용으로 새로 모을 때는 아래 "5-1. 배치 모드"로 녹화한다** (2026-12-08부터).
+> 예전 방식(넣은 블럭을 상자에 둔 채 다음 색)으로 모은 v4 데이터는 모델이 색 입력을 무시했다 → [ISSUES.md](ISSUES.md) #1, #2.
+
+### 5-0. 기본 방식 (예전)
+
 화면 위 배지 `대상: ○○ 블럭` 의 색을 집는다. 대상 색은 **무작위**로 정해진다 (4색을 섞어 하나씩, 성공하면 다음 색).
 
 1. 팔을 **접힌 자세**로 둔다 (팔로워가 접힌 자세에서 멀면 녹화가 시작되지 않고 안내가 뜸).
@@ -94,6 +99,40 @@ ros2 launch launch/follower.launch.py \
 - 블럭 위치·방향을 넓게 바꿔 가며. 사람 손·다른 물건이 카메라에 들어오지 않게.
 - 2초 미만 녹화는 저장되지 않는다. 실수로 아무 동작 없이 저장했다면 그 에피소드 번호를 메모 (학습 변환 때 움직임이 작은 에피소드는 자동으로 빠짐).
 
+### 5-1. 배치 모드 (색 지정 모델용, 권장)
+
+**한 배치에서 4색을 하나씩 옮기고, 옮길 때마다 블럭을 원래 자리로 되돌린다.**
+같은 장면에 정답이 4개가 되어야 모델이 영상을 외우지 않고 색 입력을 쓴다.
+
+터미널 3을 `--layout-mode`로 켠다 (데이터셋 이름은 새로, 예: 강의장이면 `block_sort_lab_v1`):
+```bash
+~/omx_color_sort_ws/.venv/bin/python scripts/real_view.py --layout-mode \
+    --out ~/omx_color_sort_ws/datasets/block_sort_lab_v1
+```
+화면 왼쪽 아래에 `배치 3 · 2/4색`과 `대상: 노랑 블럭`이 나온다.
+
+1. **블럭 4개를 작업대에 놓고 자리를 표시한다** (블럭 모서리에 작은 테이프, 또는 휴대폰으로 사진).
+2. 팔을 **접힌 자세, 그리퍼 닫힘**으로 둔다.
+3. `r` → 리더로 **대상 색 블럭**을 집어 같은 색 상자에 넣고 → 접힌 자세로 복귀 → `r` (성공 저장)
+4. 상자에서 그 블럭을 꺼내 **표시한 원래 자리에 되돌린다** (1 cm 안쪽, 방향도 비슷하게).
+5. 화면의 다음 색으로 3–4 반복. 4색이 끝나면 화면에 "배치 끝! 블럭 4개를 새 자리에 놓으세요"가 뜬다.
+6. 테이프를 떼고 **새 배치**로 1번부터.
+
+| 상황 | 할 일 |
+|---|---|
+| 집다가 놓침, 다른 블럭을 건드림 | `d`(버리기) → 블럭을 모두 표시한 자리로 → 같은 색 다시 |
+| 다른 블럭이 밀렸는데 성공 | `d`로 버리고 되돌린 뒤 다시 (장면이 달라지면 안 됨) |
+| 프로그램을 껐다 켬 | 다음 배치 번호부터 이어짐. 하던 배치는 처음 색부터 다시 해도 됨 |
+
+목표와 규칙:
+- **배치 40개 × 4색 = 160개** (최소 25–30 배치). 한 번에 약 15초 + 되돌리기 → 160개에 2–3시간.
+- 배치마다 블럭 위치를 작업대 전체에 넓게, **색끼리 자리를 자주 바꿔서** (빨강이 늘 왼쪽 같은 것 없이).
+- 카메라·상자 위치·**조명**은 다 모을 때까지 고정 (커튼·형광등 상태도 같게).
+- 시작은 항상 **접힌 자세 + 그리퍼 닫힘**. 리더 그리퍼를 쉬는 동안 벌려 두는 습관이 있으면 녹화 전에 닫는다.
+- 강의장 데이터는 내 노트북 데이터(v4)와 **섞지 말고 따로 학습**한다 (조명·상자 위치가 다름, ISSUES.md #3).
+- 다 모으면 검사: `~/omx_color_sort_ws/.venv/bin/python scripts/check_dataset.py ~/omx_color_sort_ws/datasets/block_sort_lab_v1`
+- 보낼 것: `~/omx_color_sort_ws/datasets/block_sort_lab_v1` 폴더 통째로 (용량이 커서 외장 디스크·클라우드로)
+
 ## 6. 저장 위치
 
 | 경로 | 내용 |
@@ -117,10 +156,13 @@ Excel 시트: 요약 · 시간 탐색 · 관절 상태 · 조작 명령 · 부�
 # 처음 한 번: 학습용 venv (GPU torch)
 python3 -m venv ~/omx_color_sort_ws/.venv_lerobot
 ~/omx_color_sort_ws/.venv_lerobot/bin/pip install lerobot==0.7.0
-# HDF5 → LeRobot 데이터셋 (대상 색을 입력에 넣음 → datasets/lerobot/<데이터셋>_color)
+# HDF5 → LeRobot 데이터셋 (대상 색 입력 + 대상 색 강조 → datasets/lerobot/<데이터셋>_color_hl)
 ~/omx_color_sort_ws/.venv_lerobot/bin/python scripts/to_lerobot.py \
-    --src ~/omx_color_sort_ws/datasets/<데이터셋> --color-cond
-# 학습 (RTX 4050 6 GB: 40k 스텝 약 1시간 40분, 5k마다 저장)
-DATASET=<데이터셋>_color scripts/train_lerobot.sh
+    --src ~/omx_color_sort_ws/datasets/<데이터셋> --color-cond --highlight
+# 학습 (RTX 4050 6 GB: 40k 스텝 약 1시간 40분, 5k마다 저장), AUG=1 밝기 보강
+AUG=1 DATASET=<데이터셋>_color_hl scripts/train_lerobot.sh
+# 색 입력 시험 (로봇 없이): 지시한 색 블럭으로 가는 비율이 80% 이상이어야
+~/omx_color_sort_ws/.venv/bin/python scripts/color_check.py --model <데이터셋>_color_hl_aug@40000 \
+    --data ~/omx_color_sort_ws/datasets/<데이터셋>
 ```
 실행은 `scripts/policy_run.py` (README의 "정책 실행" 참고): 색 버튼 `1`–`4` 로 대상 색을 고르고 `h` → `r`.

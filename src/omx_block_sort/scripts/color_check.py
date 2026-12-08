@@ -55,13 +55,19 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('--model', required=True, help='모델 이름 일부, 예: v4_color_hl@40000')
     ap.add_argument('--data', default=os.path.join(WS, 'datasets', 'block_sort_real_v4'), help='HDF5 녹화 폴더')
-    ap.add_argument('--layout', default=os.path.join(WS, 'config', 'real_layout_block_sort_real_v4.json'),
-                    help='영상→작업대 보정 (카메라가 같으면 v4 것을 그대로 씀)')
+    ap.add_argument('--layout', default=None,
+                    help='영상→작업대 보정 json. 기본: 녹화가 40개 이상이면 그 데이터로 계산(config/에 저장), 아니면 v4 것')
     ap.add_argument('--every', type=int, default=1, help='N개마다 하나만 (빨리 보기)')
     args = ap.parse_args()
 
-    layout = json.load(open(args.layout))
     fk = RL.FK()
+    data = os.path.expanduser(args.data)
+    if args.layout:
+        layout = json.load(open(args.layout))
+    elif len(glob.glob(os.path.join(data, 'episode_*.hdf5'))) >= 40:
+        layout = RL.load_layout(data, fk=fk)
+    else:
+        layout = json.load(open(os.path.join(WS, 'config', 'real_layout_block_sort_real_v4.json')))
     j2 = layout.get('j2_offset', 0.0)
     md = find_model(args.model)
     pol = L.LeRobotPolicy(md)
@@ -71,7 +77,7 @@ def main():
 
     hit = tot = 0
     chance, spread = [], []
-    for p in sorted(glob.glob(os.path.join(os.path.expanduser(args.data), 'episode_*.hdf5')))[::args.every]:
+    for p in sorted(glob.glob(os.path.join(data, 'episode_*.hdf5')))[::args.every]:
         with h5py.File(p, 'r') as f:
             imgs = {c: f[f'observations/images/{c}'][0] for c in ('top', 'wrist')}
             q = f['observations/qpos'][0].astype(np.float32)

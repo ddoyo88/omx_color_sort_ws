@@ -35,15 +35,17 @@ omx_block_sort/
   dataset.py        에피소드 HDF5 저장·목록·휴지통 + Recorder(카운트다운·녹화·자동 저장, 블럭 4개/1개 단위)
   coverage.py       커버리지: 블럭 시작 위치 격자(1.5 cm)·회전 분포, 빈 곳 우선 배치 점수, 상단 화면 겹치기
   real_layout.py    실제 녹화 → 시뮬 장면 복원: 정기구학, 잡기/놓기 시점, 상단 영상 블럭 검출·호모그래피, 관절2 보정
+  highlight.py      대상 색 강조: 고른 색만 컬러, 나머지 흑백 (to_lerobot --highlight, 실행 때 자동)
   act_lite.py       경량 ACT (CPU 학습용): 모델·데이터 로드·학습 루프·Policy(추론)·TemporalEnsemble
 scripts/
   sim_ui.py          자동 시연 보기: 3D 뷰어 + 카메라 상태 UI
   teleop_leader.py   리더(OMX-L)로 시뮬 팔로워 조종 + 녹화 (카메라 상태 UI 포함)
   mock_leader.py     가짜 리더 (실제 리더 없이 teleop 시험용, 같은 토픽 발행)
-  real_view.py       실제 로봇 보기 + 녹화: 상단·손목 USB 카메라 + 리더/팔로워 관절값 → HDF5
+  real_view.py       실제 로봇 보기 + 녹화: 상단·손목 USB 카메라 + 리더/팔로워 관절값 → HDF5 (--layout-mode 배치 모드)
   dataset_viewer.py  녹화 확인: 영상 3개 + 관절 각도 그래프 재생, 잘못된 에피소드 휴지통
   replay_real_in_sim.py  실제 녹화를 시뮬에서 재생 (블럭·상자 위치 복원, 실제·시뮬 나란히, 시뮬 성공 판정)
   export_model.py    학습한 LeRobot 모델을 다른 PC로 옮길 묶음(tar.gz, 추론에 필요한 것만)
+  color_check.py     색 입력 시험: 같은 장면에 대상 색만 바꿔 넣어 지시한 블럭으로 가는지 (로봇 없이)
   check_dataset.py   실제 녹화 일괄 검사: 끊김·시작/끝 자세·잡은 블럭 색(손목 영상)·놓은 상자(정기구학)
   policy_run.py      정책 실행 UI: 실제 OMX(또는 --sim)에서 학습한 모델 실행·성공/실패 기록
   train_ui.py        모방학습 UI: 데이터셋 선택 → 경량 ACT 학습(손실 곡선) → 검증 에피소드에서 예측 확인
@@ -52,6 +54,10 @@ scripts/
   replay_episode.py  HDF5 → mp4
   make_box_net.py    상자 전개도 PDF 생성 (scene.py 치수 사용)
 docs/
+  ISSUES.md                 문제·해결 기록 (강의장 시험: 색 입력 무시, 환경 차이 등)
+  DATA_COLLECTION.md        실물 데이터 모으기 (배치 모드 포함)
+  TRAIN_AND_RUN.md          학습 → 실물 실행 명령어
+  RUN_ON_LAB_PC.md          강의장 노트북에서 실행
   box_net_A4_4boxes.pdf     전개도 A4 가로 1장에 4개 (한 조각 + 옆벽 2장)
   box_net_cross_2pages.pdf  십자 전개도(한 조각 + 풀칠 날개), A4 2장
 ```
@@ -399,6 +405,13 @@ teleop 루프: 물리+녹화 렌더 약 17 ms + UI 약 16 ms (UI는 15 Hz로 갱
   → 20k·40k를 `export/lerobot_act_1208_1003_block_sort_real_v4_color.tar.gz`(383 MB)로 내보냄
   → 실제 녹화 시뮬 재생 `replay_real_in_sim.py`: 장면 복원(호모그래피 4.3 mm) + 관절2 보정 +0.08 rad → 시뮬 성공 127/159
   → 학습→실물 실행 명령어 모음 `docs/TRAIN_AND_RUN.md`
+  → **강의장 시험: 색을 골라도 그 색으로 가지 않음** → 원인 분석·조치 기록 [`docs/ISSUES.md`](docs/ISSUES.md)
+  - `color_check.py`(같은 장면에 색만 바꿔 넣기): v4_color@40000 지시한 색으로 35%(무작위 32%), 색 바꿔도 도착 지점 0.9 cm 차이
+    → 색 입력을 무시하고 장면을 외움. 녹화 방식(넣은 블럭은 상자에 둠 → 장면당 정답 1개, 1개 남은 녹화 25%)이 원인
+  - 강의장 영상: 밝기 1.6배, 상자 약 2 cm 밀림, 리더 그리퍼를 벌린 채 시작 → 강의장 장면에서 모든 색에 초록으로 감
+  - 1단계(내 노트북): 대상 색 강조 `highlight.py`(고른 색만 컬러) + 밝기 보강 `AUG=1`로 v4 재학습 (`…v4_color_hl_aug`)
+  - 2단계(강의장): `real_view.py --layout-mode` 배치 모드로 재녹화 (같은 배치에서 4색, 매번 블럭을 원래 자리로)
+  - 리더마다 그리퍼 범위가 달라 강의장 녹화가 "잡기/놓기 없음"으로 나오던 검사 수정 (`grasp_events`)
 
 ## 다음 할 일
 - [x] 상단 깊이(RGB-D) 카메라
@@ -415,7 +428,10 @@ teleop 루프: 물리+녹화 렌더 약 17 ms + UI 약 16 ms (UI는 15 Hz로 갱
 - [x] 정책 실행 UI (`policy_run.py`): 실제/시뮬, 속도·범위·추종 오차 안전장치, 성공/실패 기록(eval.csv)
 - [x] 실제 시연 추가 수집 (v3 색 순서 고정, v4 대상 색 무작위 108개+)
 - [x] 모델에 대상 색 입력 추가 (`to_lerobot.py --color-cond`, 정책 실행 UI 색 버튼)
-- [ ] **다음: v4 160개 모델(`lerobot_act_1208_1003_…`) 20k/40k 실물 실행** → 색별 성공률·실패 유형 기록
+- [x] v4 160개 모델(`lerobot_act_1208_1003_…`) 강의장 실행 → 색 입력 무시 확인 ([ISSUES.md](docs/ISSUES.md) #1)
+- [ ] **다음: 색 강조 모델(`…v4_color_hl_aug`) color_check 합격(80% 이상) 확인 → 내보내기 → 강의장 실행**
+- [ ] 강의장 배치 모드 재녹화(`block_sort_lab_v1`, 배치 40 × 4색) → 받아서 `--color-cond --highlight` + `AUG=1` 학습
+- [ ] 강의장 노트북 CPU 추론 설정 변경(`git diff`) 받아서 반영 ([ISSUES.md](docs/ISSUES.md) #5)
 - [x] v4 추가 녹화분까지 다시 변환(`--color-cond --overwrite`)·재학습 (12-08 시작)
 - [ ] 시뮬 정책 평가: `policy_run.py --sim` 자동 반복 (자동 반복 2회차 시작 확인 필요) → 25/50/100개 비교
 - [ ] 리더 캘리브레이션 탭으로 영점·그리퍼 보정 (시뮬 teleop용)

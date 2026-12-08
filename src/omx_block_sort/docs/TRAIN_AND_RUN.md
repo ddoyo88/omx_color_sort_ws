@@ -42,20 +42,29 @@ ros2 launch ~/omx_color_sort_ws/src/omx_block_sort/launch/follower.launch.py por
   `~/omx_color_sort_ws/.venv/bin/python scripts/replay_real_in_sim.py ~/omx_color_sort_ws/datasets/block_sort_real_v4`
 
 ## ③-A. LeRobot ACT 학습 (GPU, 권장)
+> 2026-12-08부터 **대상 색 강조(`--highlight`) + 밝기 보강(`AUG=1`)** 으로 학습합니다.
+> 색 입력만 붙인 예전 방식(`--color-cond`만)은 모델이 색을 무시했습니다 → [ISSUES.md](ISSUES.md) #1.
 ```bash
-# 1) HDF5 → LeRobot 형식 (대상 색 입력 포함). 데이터를 추가했으면 --overwrite로 전체 다시 변환 (160개 약 1시간)
+# 1) HDF5 → LeRobot 형식 (대상 색 입력 + 대상 색만 컬러로 남긴 영상). 데이터를 추가했으면 --overwrite로 전체 다시 변환
+#    (160개 약 1시간 30분) → datasets/lerobot/block_sort_real_v4_color_hl
 ~/omx_color_sort_ws/.venv_lerobot/bin/python scripts/to_lerobot.py \
-    --src ~/omx_color_sort_ws/datasets/block_sort_real_v4 --color-cond --overwrite
+    --src ~/omx_color_sort_ws/datasets/block_sort_real_v4 --color-cond --highlight --overwrite
 
-# 2) 학습 (40k 스텝, 5k마다 저장, RTX 4050 약 1시간 40분). 터미널을 닫아도 계속되게 nohup
-nohup env DATASET=block_sort_real_v4_color scripts/train_lerobot.sh \
-    > ~/omx_color_sort_ws/models/train_v4_color.log 2>&1 &
+# 2) 학습 (40k 스텝, 5k마다 저장, RTX 4050 약 1시간 40분). AUG=1 = 밝기 0.6–1.7배·대비·채도·작은 이동 보강
+nohup env AUG=1 DATASET=block_sort_real_v4_color_hl scripts/train_lerobot.sh \
+    > ~/omx_color_sort_ws/models/train_v4_color_hl_aug.log 2>&1 &
 
 # 3) 진행 확인
-tail -c 300 ~/omx_color_sort_ws/models/train_v4_color.log; echo
+tail -c 300 ~/omx_color_sort_ws/models/train_v4_color_hl_aug.log; echo
 nvidia-smi                       # GPU 사용 중인지
+
+# 4) 색 입력 시험 (로봇 없이, 녹화 첫 장면에 색만 바꿔 넣기) — 실물에 가기 전에 꼭
+~/omx_color_sort_ws/.venv/bin/python scripts/color_check.py --model v4_color_hl_aug@40000
+#    합격: 지시한 색 블럭으로 감 80% 이상, 색 바꿨을 때 도착 지점 차이 5 cm 이상
+#    (예전 v4_color@40000: 35% / 무작위 32%, 0.9 cm → 색 무시)
 ```
-- 결과: `~/omx_color_sort_ws/models/lerobot_act_<날짜_시각>_block_sort_real_v4_color/checkpoints/<스텝>/`
+- 결과: `~/omx_color_sort_ws/models/lerobot_act_<날짜_시각>_block_sort_real_v4_color_hl_aug/checkpoints/<스텝>/`
+- 실행할 때 색 강조는 자동 적용 (모델 데이터셋 이름의 `_hl`을 보고). 실행 화면에 **모델이 보는 영상**(대상 색만 컬러)이 나옴
 - 짧게 시험만: `STEPS=2000 DATASET=block_sort_real_v4_color scripts/train_lerobot.sh`
 - 데이터를 더 모았으면 **전체를 다시 변환하고 처음부터 학습** (새 데이터만으로 이어 학습하면 예전 것을 잊음)
 - GPU가 없으면 `DEVICE=cpu`도 되지만 매우 느림 → B 방법 권장
@@ -76,10 +85,10 @@ GPU 없이 노트북에서 학습 과정을 눈으로 보며 돌려 보는 용�
 # 터미널 1: 팔로워 (리더는 꺼도 되고 켜 둬도 됨)
 ros2 launch ~/omx_color_sort_ws/src/omx_block_sort/launch/follower.launch.py port_name:=/dev/ttyACM1
 # 터미널 2: 정책 실행 화면 (터미널 1·2 모두 source scripts/ros_env.sh 먼저)
-~/omx_color_sort_ws/.venv/bin/python scripts/policy_run.py --model v4_color@40000 --record
+~/omx_color_sort_ws/.venv/bin/python scripts/policy_run.py --model v4_color_hl_aug@40000 --record
 ```
-- `--model`은 모델 이름 일부로 처음 불러올 모델을 고름. `@40000`만 쓰면 v3의 40k도 걸리므로 `v4_color@40000`처럼 구체적으로
-  (현재 최종 모델: `lerobot_act_1208_1003_block_sort_real_v4_color@40000`, 비교용 `…@20000`)
+- `--model`은 모델 이름 일부로 처음 불러올 모델을 고름. `@40000`만 쓰면 v3의 40k도 걸리므로 `v4_color_hl_aug@40000`처럼 구체적으로
+  (색 강조 모델: `…_block_sort_real_v4_color_hl_aug@40000`. 예전 `lerobot_act_1208_1003_block_sort_real_v4_color@40000`은 색을 무시함)
 | 키 | 동작 |
 |---|---|
 | `[` `]` | 모델 바꾸기 (`<실행 이름>@<스텝>`, 최근 학습 순) |
