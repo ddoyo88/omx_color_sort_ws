@@ -152,3 +152,32 @@ def build(h5_path, motor_events, t0_wall_s, out_root=REPORT_ROOT):
             vw.release()
     session_report.export_session(d, cv2, {}, camera_errors, None)
     return d / 'report.xlsx'
+
+
+def build_async(h5_path, motor_events, t0_wall_s, log=None):
+    """build()를 낮은 우선순위 자식 프로세스에서 실행 (녹화 루프와 GIL·CPU를 나누지 않게).
+    같은 프로세스 스레드로 돌리면 다음 녹화의 30 Hz 루프가 밀려 프레임 간격이 50–200 ms로 벌어졌음 (v4 실측)."""
+    import pickle
+    import subprocess
+    import tempfile
+    fd, job = tempfile.mkstemp(prefix='team_report_', suffix='.pkl')
+    with os.fdopen(fd, 'wb') as f:
+        pickle.dump((os.path.abspath(h5_path), motor_events, t0_wall_s), f)
+    pkg_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    return subprocess.Popen(['nice', '-n', '15', sys.executable, '-m', 'omx_block_sort.team_report', job],
+                            cwd=pkg_root, stdout=log, stderr=subprocess.STDOUT if log else None,
+                            start_new_session=True)
+
+
+if __name__ == '__main__':
+    import pickle
+    job = sys.argv[1]
+    with open(job, 'rb') as f:
+        h5_path, mev, t0 = pickle.load(f)
+    os.unlink(job)
+    try:
+        out = build(h5_path, mev, t0)
+        print(f'[real_view] 보고서: {out} (모터 기록 {len(mev)}개)', flush=True)
+    except Exception as e:  # noqa: BLE001 — 보고서 실패해도 HDF5 원본은 이미 저장됨
+        print(f'[real_view] 보고서 실패 {h5_path}: {e!r}', flush=True)
+        sys.exit(1)

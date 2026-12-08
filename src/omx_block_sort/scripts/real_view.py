@@ -394,6 +394,8 @@ def main():
                 'camera_devices': [os.path.basename(c.path or '') for c in cams.values()]}
     rec.begin_hook = begin_meta
 
+    report_jobs = []   # Excel 보고서 자식 프로세스 (끝난 것은 저장 때마다 정리)
+
     def save(success):
         if rec.state == 'countdown':
             rec.discard()
@@ -414,17 +416,12 @@ def main():
         t0, t1 = (ts[0], ts[-1]) if ts else (None, None)
         saved = rec.save(-1, mask)
         if saved and motor is not None and t0 is not None:
-            # 팀 모니터와 같은 Excel 보고서 → report/<데이터셋>/<에피소드>/report.xlsx (화면이 멈추지 않게 뒤에서)
+            # 팀 모니터와 같은 Excel 보고서 → report/<데이터셋>/<에피소드>/report.xlsx
+            # 별도 프로세스(nice 15): 스레드로 돌리면 다음 녹화 루프가 밀려 프레임이 빠짐
             path = episode_paths(rec.out)[-1]
             mev = motor.between(int(t0 * 1e9), int(t1 * 1e9) + 50_000_000)
-
-            def _report(path=path, mev=mev, t0=t0):
-                try:
-                    out = team_report.build(path, mev, t0)
-                    print(f'[real_view] 보고서: {out} (모터 기록 {len(mev)}개)', flush=True)
-                except Exception as e:  # noqa: BLE001 — 보고서 실패해도 HDF5 원본은 이미 저장됨
-                    print(f'[real_view] 보고서 실패 {path}: {e!r}', flush=True)
-            threading.Thread(target=_report, daemon=True).start()
+            report_jobs.append(team_report.build_async(path, mev, t0))
+            report_jobs[:] = [p for p in report_jobs if p.poll() is None]
         if saved and rec.mode == 'block' and success:   # 다음 색으로
             state['target'] = next_color() if args.random_target else (state['target'] + 1) % len(S.COLOR_NAMES)
             rec.msg += f'  · 다음 대상: {COLOR_KR[S.COLOR_NAMES[state["target"]]]}'

@@ -41,6 +41,7 @@ scripts/
   mock_leader.py     가짜 리더 (실제 리더 없이 teleop 시험용, 같은 토픽 발행)
   real_view.py       실제 로봇 보기 + 녹화: 상단·손목 USB 카메라 + 리더/팔로워 관절값 → HDF5
   dataset_viewer.py  녹화 확인: 영상 3개 + 관절 각도 그래프 재생, 잘못된 에피소드 휴지통
+  check_dataset.py   실제 녹화 일괄 검사: 끊김·시작/끝 자세·잡은 블럭 색(손목 영상)·놓은 상자(정기구학)
   policy_run.py      정책 실행 UI: 실제 OMX(또는 --sim)에서 학습한 모델 실행·성공/실패 기록
   train_ui.py        모방학습 UI: 데이터셋 선택 → 경량 ACT 학습(손실 곡선) → 검증 에피소드에서 예측 확인
   view_sim.py        MuJoCo 뷰어만
@@ -155,6 +156,8 @@ cd ~/omx_logan_ws/src/omx_block_sort
   색 순서가 고정이면 모델이 "몇 번째인지"로 색을 외워 버려 원하는 색을 지정할 수 없음 → 무작위 + 색을 모델 입력으로 줌
 - **시작 자세 검사 (`--rest-tol 0.35`)**: 팔로워가 접힌 자세(`REST_Q`, 실측값)에서 0.35 rad 넘게 떨어져 있으면 녹화 시작 안 함
 - **Excel 보고서 (`--excel`, 기본)**: 저장할 때마다 `report/<데이터셋>/<에피소드>/report.xlsx` (팀 OMX 모니터와 같은 양식).
+  낮은 우선순위(nice 15) **별도 프로세스**에서 만듦 — 처음엔 같은 프로세스 스레드였는데, 저장 직후 바로 다음 녹화를 하면
+  보고서 작업이 녹화 루프를 밀어 v4 프레임 간격의 8%가 50 ms를 넘었음(최대 225 ms, 에피소드당 약 24프레임 빠짐, v3은 0.8%).
   보고서 코드는 팀 저장소 `subOmx/src/monitor` 사본 `tools/team_monitor/` (수정 없음, 출처·갱신 방법 `SOURCE.txt`).
   부하·전류는 `follower.launch.py telemetry:=true`(기본)의 `/dynamic_joint_states`
   (ID11–13 Present Load %, ID14–16 Present Current mA·전압·온도 — 팀 패치를 적용한 `config/omx_f_telemetry.ros2_control.xacro`)
@@ -210,6 +213,17 @@ teleop이 30 Hz로 매 프레임 다음을 함께 저장한다:
 영상 3개 + 관절 6개 그래프(실선 팔로워 각도, 점선 리더 명령, 빨간 세로선 = 현재 시점).
 `space` 재생 · `a/d` 프레임 · `[ ]` 에피소드 · `1/2/4` 속도 · `x` 두 번 = `trash/`로 이동 · 타임라인 클릭 = 이동
 
+### 녹화 일괄 검사 (check_dataset.py)
+```bash
+~/omx_logan_ws/.venv/bin/python scripts/check_dataset.py ~/omx_logan_ws/datasets/block_sort_real_v4
+```
+에피소드마다 확인하고 문제 있는 것만 출력 (HDF5는 읽기만 함):
+- 프레임 간격(50 ms 초과 비율, 빠진 프레임), 시작·끝 자세가 접힌 자세(`REST_Q`)에서 0.35 rad 안인지
+- **잡은 색**: 리더 그리퍼가 벌림→닫힘으로 바뀐 뒤 10프레임의 손목 영상 가운데 색(HSV) = 대상 색인지
+- **놓은 상자**: 마지막 벌림 순간 그리퍼 끝 x, y (MuJoCo 정기구학). 실물 상자 배치는 시뮬과 달라
+  대상 색별 중앙값을 상자 위치로 보고, 가장 가까운 상자가 대상 색인지 + 3.5 cm 안인지
+- 실패 저장, 움직임 없음(변환 때 제외), 다시 잡기(실패 후 복구)
+
 ## 모방학습 (train_ui.py, 경량 ACT)
 ```bash
 ~/omx_logan_ws/.venv/bin/pip install torch --index-url https://download.pytorch.org/whl/cpu   # 처음 한 번
@@ -246,7 +260,14 @@ DATASET=block_sort_real_v4_color scripts/train_lerobot.sh      # → models/lero
 ```
 - `to_lerobot.py`: HDF5 → LeRobot 데이터셋 (`datasets/lerobot/<이름>`). `--color-cond` = `observation.state`에 대상 색 원-핫 4칸 추가(6+4),
   `--min-motion 0.2`(기본) = 팔이 0.2 rad도 안 움직인 에피소드(실수 저장)는 뺌. 원본 HDF5는 읽기만 함
-- `train_lerobot.sh`: 원본 ACT (ResNet18), batch 8, 40k 스텝, 5k마다 저장. RTX 4050 Laptop 6 GB에서 약 6.7 스텝/s
+- `train_lerobot.sh`: 원본 ACT (ResNet18), batch 8, 40k 스텝, 5k마다 저장. RTX 4050 Laptop 6 GB에서 약 4–6.7 스텝/s
+
+**데이터를 더 모으면?** 같은 조건(같은 상자·카메라 배치, 접힌 자세 시작)으로 같은 폴더(v4)에 이어서 녹화 →
+`check_dataset.py`로 검사 → **전체를 다시 변환**(`--color-cond --overwrite`) → **처음부터 다시 학습**이 기본.
+- 새 데이터만으로 이어서 학습하면 예전 데이터를 잊고(망각), 정규화 통계(평균·표준편차)도 학습 시작 때 데이터로 고정됨
+- 시간을 줄이려면 마지막 체크포인트에서 **전체 데이터로** 짧게(10–20k 스텝) 이어서 학습해도 되지만, 비교 실험은 처음부터가 깔끔
+- v3은 섞지 않음: 카운트다운 때문에 100개 모두 팔이 이미 움직이는 중에 시작(접힌 자세에서 0.8–2.2 rad),
+  상자 위치도 v4와 약 1.5 cm 다름
 - 학습 venv(`.venv_lerobot`, numpy 2·CUDA torch)는 UI venv와 따로 둠 → 실행 때는 `lerobot_infer_server.py`를 자식 프로세스로 띄워
   표준 입출력으로 원시 바이트만 주고받음 (`lerobot_policy.py`)
 
@@ -321,6 +342,10 @@ teleop 루프: 물리+녹화 렌더 약 17 ms + UI 약 16 ms (UI는 15 Hz로 갱
   (원인: 색 입력 없음 + 순서 고정이라 대상이 모호, 카운트다운 때문에 시연 앞 1–3초 빠짐 → 시작 자세가 학습 분포 밖)
   → 녹화 수정: 대상 색 무작위, 카운트다운 제거, 접힌 자세에서만 시작, 저장마다 팀 양식 Excel(부하·전류 포함)
   → v4 재녹화 108개 → 색 입력 ACT 학습 시작 (`lerobot_act_1207_2153_block_sort_real_v4_color`), 학습 중 v4 추가 녹화 계속
+- 2026-12-08: v3·v4 전체 검사(`check_dataset.py`): v4 160개 모두 접힌 자세에서 시작, **잡은 색·놓은 상자 모두 대상 색과 일치**,
+  실패 저장 0. 사소한 것: 움직임 없음 1개(0009, 변환 때 자동 제외), 접힌 자세로 덜 돌아온 채 저장 6개(0.35–0.85 rad),
+  다시 잡기 1개(0068, 복구 성공). 프레임 빠짐(평균 8.5%)은 Excel 보고서 스레드 때문 → 별도 프로세스로 수정
+  → 12.7k 스텝에서 멈춘 v4 학습 대신 **v4 160개(159개 사용) 전체 다시 변환·처음부터 40k 학습**
 
 ## 다음 할 일
 - [x] 상단 깊이(RGB-D) 카메라
@@ -338,7 +363,7 @@ teleop 루프: 물리+녹화 렌더 약 17 ms + UI 약 16 ms (UI는 15 Hz로 갱
 - [x] 실제 시연 추가 수집 (v3 색 순서 고정, v4 대상 색 무작위 108개+)
 - [x] 모델에 대상 색 입력 추가 (`to_lerobot.py --color-cond`, 정책 실행 UI 색 버튼)
 - [ ] **다음: v4 색 입력 모델 10k/20k/40k 실물 실행** → 색별 성공률 기록
-- [ ] v4 추가 녹화분까지 다시 변환(`--color-cond --overwrite`)·재학습 → 비교
+- [x] v4 추가 녹화분까지 다시 변환(`--color-cond --overwrite`)·재학습 (12-08 시작)
 - [ ] 시뮬 정책 평가: `policy_run.py --sim` 자동 반복 (자동 반복 2회차 시작 확인 필요) → 25/50/100개 비교
 - [ ] 리더 캘리브레이션 탭으로 영점·그리퍼 보정 (시뮬 teleop용)
 - [ ] 카메라 캘리브레이션 탭 (고전 비전 방식과 비교할 때)
