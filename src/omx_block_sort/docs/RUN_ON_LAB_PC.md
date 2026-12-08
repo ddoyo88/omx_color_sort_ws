@@ -16,7 +16,7 @@ cd ~/omx_logan_ws
 python3 -m venv .venv && .venv/bin/pip install -r src/omx_block_sort/requirements.txt pillow
 .venv/bin/pip install torch --index-url https://download.pytorch.org/whl/cpu
 python3 -m venv .venv_lerobot && .venv_lerobot/bin/pip install lerobot==0.7.0     # 용량이 커서 오래 걸림
-sudo apt install fonts-noto-cjk                                                   # 화면의 한글 글꼴
+sudo apt install fonts-noto-cjk ros-jazzy-rmw-cyclonedds-cpp                     # 한글 글꼴, ROS 통신(CycloneDDS)
 ```
 모델 파일을 **`~/Downloads`(다운로드 폴더)에 넣은 뒤** 아래를 붙여 넣습니다 (다른 곳에 뒀다면 `~/Downloads`만 바꾸기):
 ```bash
@@ -34,14 +34,16 @@ ls ~/omx_logan_ws/models/lerobot_act_1208_1003_block_sort_real_v4_color/checkpoi
 - 포트 권한 오류가 나면 `sudo usermod -aG dialout $USER`를 실행한 뒤 다시 로그인합니다.
 
 ## 3. 실행
+**모든 터미널에서 먼저 `source ~/omx_logan_ws/src/omx_block_sort/scripts/ros_env.sh`** — ROS 기본 설정 + `~/omx_ws` + 같은 도메인(37)·같은 통신 방식(CycloneDDS, 이 PC 안에서만)을 맞춤.
+팔로워와 실행 화면이 서로 보이려면 둘 다 이걸로 시작해야 하고, 개인 DDS 설정(`CYCLONEDDS_URI`)이 있으면 노드 생성이 실패할 수 있어 이 스크립트가 끔.
 터미널 1 — 팔로워 (포트는 2단계에서 확인한 것으로):
 ```bash
-source /opt/ros/jazzy/setup.bash && source ~/omx_ws/install/setup.bash
+source ~/omx_logan_ws/src/omx_block_sort/scripts/ros_env.sh
 ros2 launch ~/omx_logan_ws/src/omx_block_sort/launch/follower.launch.py port_name:=/dev/ttyACM0
 ```
 터미널 2 — 정책 실행 화면:
 ```bash
-source /opt/ros/jazzy/setup.bash
+source ~/omx_logan_ws/src/omx_block_sort/scripts/ros_env.sh
 # 40k 모델로 시작 (실행 영상도 녹화). 20k로 하려면 v4_color@20000
 ~/omx_logan_ws/.venv/bin/python ~/omx_logan_ws/src/omx_block_sort/scripts/policy_run.py --model v4_color@40000 --record
 ```
@@ -80,5 +82,7 @@ source /opt/ros/jazzy/setup.bash
 | 모델 목록이 비어 있음 | 압축을 `~/omx_logan_ws`에 풀었는지 (`models/` 폴더가 생겨야 함) |
 | "LeRobot 추론 서버 시작 실패" | `.venv_lerobot` 설치 확인: `~/omx_logan_ws/.venv_lerobot/bin/python -c "import lerobot"` |
 | 카메라가 안 나옴 | `ls /dev/v4l/by-id/`, 다른 프로그램이 카메라를 쓰고 있지 않은지 |
+| "error creating node"로 바로 종료 | `source …/scripts/ros_env.sh`로 시작했는지 (`echo $CYCLONEDDS_URI`가 비어 있어야 함), `ros-jazzy-rmw-cyclonedds-cpp` 설치 |
+| 화면에 "팔로워 신호 없음" | 팔로워 터미널도 `ros_env.sh`로 시작했는지 (도메인·통신 방식이 같아야 보임) |
 | `r`을 눌러도 실행 안 됨 | 색을 골랐는지, 팔이 시작 자세 근처인지(`h`), 터미널 1의 팔로워가 켜져 있는지 |
 | 팔로워가 안 움직임 | 터미널 1을 위 `follower.launch.py`로 켰는지 (ROBOTIS 원본 launch를 썼다면 리더 launch를 끄기 — 같은 토픽에 다른 발행자가 있으면 실행 안 됨) |

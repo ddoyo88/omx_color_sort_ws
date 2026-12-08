@@ -10,9 +10,12 @@
                      → ④ 실물 실행(policy_run.py) → ⑤ 결과 보고 다음 단계
 ```
 
-모든 명령은 이 폴더에서 실행한다고 가정합니다:
+모든 명령은 이 폴더에서 실행한다고 가정합니다. **로봇·ROS를 쓰는 터미널(①, ④)은 먼저 `ros_env.sh`** 를 불러야
+리더·팔로워·화면이 같은 도메인(37)·같은 통신 방식(CycloneDDS, 이 PC 안에서만)으로 서로 보입니다
+(`source /opt/ros/jazzy/setup.bash`만 하면 `~/cyclonedds.xml` 설정 때문에 "error creating node"로 종료될 수 있음):
 ```bash
 cd ~/omx_logan_ws/src/omx_block_sort
+source scripts/ros_env.sh       # ①·④ 터미널마다
 ```
 
 ## ① 녹화 (데이터 추가할 때)
@@ -21,8 +24,7 @@ cd ~/omx_logan_ws/src/omx_block_sort
 ros2 launch open_manipulator_bringup omx_l_leader_ai.launch.py port_name:=/dev/ttyACM0
 # 터미널 2: 팔로워 (리더 명령을 real_view가 속도 제한해서 중계)
 ros2 launch ~/omx_logan_ws/src/omx_block_sort/launch/follower.launch.py port_name:=/dev/ttyACM1
-# 터미널 3: 녹화 화면 — 기존 v4에 이어서 모으려면 --out을 v4로
-source /opt/ros/jazzy/setup.bash
+# 터미널 3: 녹화 화면 — 기존 v4에 이어서 모으려면 --out을 v4로 (터미널 1–3 모두 source scripts/ros_env.sh 먼저)
 ~/omx_logan_ws/.venv/bin/python scripts/real_view.py --out ~/omx_logan_ws/datasets/block_sort_real_v4
 ```
 - 포트는 `ls -l /dev/serial/by-id/`로 확인 (리더 모터 ID 1–6, 팔로워 11–16)
@@ -73,8 +75,7 @@ GPU 없이 노트북에서 학습 과정을 눈으로 보며 돌려 보는 용�
 ```bash
 # 터미널 1: 팔로워 (리더는 꺼도 되고 켜 둬도 됨)
 ros2 launch ~/omx_logan_ws/src/omx_block_sort/launch/follower.launch.py port_name:=/dev/ttyACM1
-# 터미널 2: 정책 실행 화면
-source /opt/ros/jazzy/setup.bash
+# 터미널 2: 정책 실행 화면 (터미널 1·2 모두 source scripts/ros_env.sh 먼저)
 ~/omx_logan_ws/.venv/bin/python scripts/policy_run.py --model v4_color@40000 --record
 ```
 - `--model`은 모델 이름 일부로 처음 불러올 모델을 고름. `@40000`만 쓰면 v3의 40k도 걸리므로 `v4_color@40000`처럼 구체적으로
