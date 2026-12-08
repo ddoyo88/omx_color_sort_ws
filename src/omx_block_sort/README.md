@@ -273,6 +273,8 @@ DATASET=block_sort_real_v4_color scripts/train_lerobot.sh      # → models/lero
   표준 입출력으로 원시 바이트만 주고받음 (`lerobot_policy.py`)
 
 ### 다른 PC(현장 노트북)에서 실행
+처음 실행하는 사람용 단계별 안내: [docs/RUN_ON_LAB_PC.md](docs/RUN_ON_LAB_PC.md)
+
 같은 코드(이 저장소 최신)가 `~/omx_logan_ws`에 있으면 **모델 묶음만 옮기면 된다** — 학습 데이터 HDF5(수십 GB)는 필요 없음.
 ```bash
 # 학습 PC

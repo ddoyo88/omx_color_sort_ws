@@ -1,0 +1,78 @@
+# 강의장 OMX 노트북에서 학습된 모델 실행하기
+
+처음 실행하는 사람을 위한 안내입니다.
+대상: Ubuntu 24.04 + ROS 2 Jazzy + ROBOTIS `~/omx_ws`(open_manipulator)가 이미 설치되어 있고 실물 OMX-F와 연결된 노트북.
+
+## 받아야 할 것 2가지
+1. **코드**: 이 저장소 (`git clone`)
+2. **학습된 모델 파일**: `lerobot_act_1208_1003_block_sort_real_v4_color.tar.gz` (383 MB)
+   - 용량이 커서 Git에는 없습니다. 저장소 주인에게 USB나 드라이브로 받으세요.
+   - 안에 들어 있는 것: 20k·40k 스텝 모델 2개와 안전장치 설정(`runtime_meta.json`)
+
+## 1. 준비 (처음 한 번, 인터넷 필요)
+```bash
+git clone https://github.com/ddoyo88/omx_logan_ws.git ~/omx_logan_ws   # 위치는 꼭 ~/omx_logan_ws
+cd ~/omx_logan_ws
+python3 -m venv .venv && .venv/bin/pip install -r src/omx_block_sort/requirements.txt pillow
+.venv/bin/pip install torch --index-url https://download.pytorch.org/whl/cpu
+python3 -m venv .venv_lerobot && .venv_lerobot/bin/pip install lerobot==0.7.0     # 용량이 커서 오래 걸림
+sudo apt install fonts-noto-cjk                                                   # 화면의 한글 글꼴
+tar -xzf <받은 위치>/lerobot_act_1208_1003_block_sort_real_v4_color.tar.gz -C ~/omx_logan_ws
+ls ~/omx_logan_ws/models/lerobot_act_1208_1003_block_sort_real_v4_color/checkpoints   # 020000 040000 이 보이면 OK
+```
+이미 클론해 둔 경우에는 `cd ~/omx_logan_ws && git pull`로 최신 코드를 받으세요.
+옛 코드로 실행하면 안전장치가 꺼지고, 인터넷이 없을 때 실행이 실패합니다.
+
+## 2. 장비 확인
+- 상단 카메라 **SNAP U2**, 손목 카메라 **Innomaker U20CAM**을 연결합니다. `ls /dev/v4l/by-id/`에 두 카메라가 보여야 합니다.
+- **카메라 위치·각도, 상자 배치, 작업대 위치를 녹화 때와 같게** 둡니다. 모델은 영상으로 위치를 판단하기 때문에 이게 가장 중요합니다.
+- 팔로워 USB 포트는 `ls -l /dev/serial/by-id/`로 확인합니다. 팔로워 모터 ID는 11–16입니다.
+- 포트 권한 오류가 나면 `sudo usermod -aG dialout $USER`를 실행한 뒤 다시 로그인합니다.
+
+## 3. 실행
+터미널 1 — 팔로워 (포트는 2단계에서 확인한 것으로):
+```bash
+source /opt/ros/jazzy/setup.bash && source ~/omx_ws/install/setup.bash
+ros2 launch ~/omx_logan_ws/src/omx_block_sort/launch/follower.launch.py port_name:=/dev/ttyACM0
+```
+터미널 2 — 정책 실행 화면:
+```bash
+source /opt/ros/jazzy/setup.bash
+~/omx_logan_ws/.venv/bin/python ~/omx_logan_ws/src/omx_block_sort/scripts/policy_run.py
+```
+
+## 4. 조작
+| 키 | 동작 |
+|---|---|
+| `[` `]` | 모델 바꾸기 — `…v4_color@20000`, `…v4_color@40000` |
+| `1` `2` `3` `4` | 대상 색: 빨강 · 노랑 · 파랑 · 초록 (고르지 않으면 실행 안 됨) |
+| `h` | 시작 자세(접힌 자세)로 이동 |
+| `r` | 실행 |
+| `space` | **정지** (위험하면 바로) |
+| `y` / `f` / `x` | 성공 / 실패 / 판정 안 함으로 기록 |
+| `q` | 종료 |
+
+순서: 모델 선택 → 색 선택 → (팔이 접힌 자세가 아니면 `h`) → `r` → 끝나면 `y` 또는 `f`
+
+- 안전장치: 속도 제한, 학습 범위 밖 명령 차단, 팔이 명령을 못 따라가면 멈춤, 접힌 자세 근처에서만 시작합니다.
+- 노트북에 NVIDIA GPU가 없으면 화면에서 실행 방식을 **덩어리**로 바꿉니다. CPU는 추론 한 번에 약 80 ms가 걸려서 매 프레임 추론(앙상블)을 따라가지 못합니다.
+- 화면의 "실행 녹화"를 켜면 영상이 `~/omx_logan_ws/rollouts/`에 남습니다.
+
+## 5. 결과 전달
+20k·40k 모델을 **색별로 5회씩** 실행하고, 실패했다면 어떤 실패인지 적어 주세요:
+- 다른 색 블럭으로 감
+- 맞는 블럭으로 갔지만 빗나감(몇 cm)
+- 잡았다가 떨어뜨림
+- 머뭇거림·떨림·멈춤
+
+전달할 파일: `~/omx_logan_ws/models/lerobot_act_1208_1003_block_sort_real_v4_color/checkpoints/*/pretrained_model/eval.csv`
+(실행 녹화를 켰다면 `~/omx_logan_ws/rollouts/`도)
+
+## 문제가 생기면
+| 증상 | 확인 |
+|---|---|
+| 모델 목록이 비어 있음 | 압축을 `~/omx_logan_ws`에 풀었는지 (`models/` 폴더가 생겨야 함) |
+| "LeRobot 추론 서버 시작 실패" | `.venv_lerobot` 설치 확인: `~/omx_logan_ws/.venv_lerobot/bin/python -c "import lerobot"` |
+| 카메라가 안 나옴 | `ls /dev/v4l/by-id/`, 다른 프로그램이 카메라를 쓰고 있지 않은지 |
+| `r`을 눌러도 실행 안 됨 | 색을 골랐는지, 팔이 시작 자세 근처인지(`h`), 터미널 1의 팔로워가 켜져 있는지 |
+| 팔로워가 안 움직임 | 터미널 1을 위 `follower.launch.py`로 켰는지 (ROBOTIS 원본 launch를 썼다면 리더 launch를 끄기 — 같은 토픽에 다른 발행자가 있으면 실행 안 됨) |
