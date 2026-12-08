@@ -42,8 +42,10 @@ ros2 launch ~/omx_logan_ws/src/omx_block_sort/launch/follower.launch.py port_nam
 터미널 2 — 정책 실행 화면:
 ```bash
 source /opt/ros/jazzy/setup.bash
-~/omx_logan_ws/.venv/bin/python ~/omx_logan_ws/src/omx_block_sort/scripts/policy_run.py
+# 40k 모델로 시작 (실행 영상도 녹화). 20k로 하려면 v4_color@20000
+~/omx_logan_ws/.venv/bin/python ~/omx_logan_ws/src/omx_block_sort/scripts/policy_run.py --model v4_color@40000 --record
 ```
+화면 위쪽 모델 이름이 `lerobot_act_1208_1003_block_sort_real_v4_color@40000`인지 확인하세요.
 
 ## 4. 조작
 | 키 | 동작 |
@@ -56,7 +58,7 @@ source /opt/ros/jazzy/setup.bash
 | `y` / `f` / `x` | 성공 / 실패 / 판정 안 함으로 기록 |
 | `q` | 종료 |
 
-순서: 모델 선택 → 색 선택 → (팔이 접힌 자세가 아니면 `h`) → `r` → 끝나면 `y` 또는 `f`
+순서: (모델 확인) → 색 선택 → (팔이 접힌 자세가 아니면 `h`) → `r` → 끝나면 `y` 또는 `f`
 
 - 안전장치: 속도 제한, 학습 범위 밖 명령 차단, 팔이 명령을 못 따라가면 멈춤, 접힌 자세 근처에서만 시작합니다.
 - 노트북에 NVIDIA GPU가 없으면 화면에서 실행 방식을 **덩어리**로 바꿉니다. CPU는 추론 한 번에 약 80 ms가 걸려서 매 프레임 추론(앙상블)을 따라가지 못합니다.

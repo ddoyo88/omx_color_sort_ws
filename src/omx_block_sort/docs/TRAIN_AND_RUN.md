@@ -75,8 +75,10 @@ GPU 없이 노트북에서 학습 과정을 눈으로 보며 돌려 보는 용�
 ros2 launch ~/omx_logan_ws/src/omx_block_sort/launch/follower.launch.py port_name:=/dev/ttyACM1
 # 터미널 2: 정책 실행 화면
 source /opt/ros/jazzy/setup.bash
-~/omx_logan_ws/.venv/bin/python scripts/policy_run.py --model @20000 --record
+~/omx_logan_ws/.venv/bin/python scripts/policy_run.py --model v4_color@40000 --record
 ```
+- `--model`은 모델 이름 일부로 처음 불러올 모델을 고름. `@40000`만 쓰면 v3의 40k도 걸리므로 `v4_color@40000`처럼 구체적으로
+  (현재 최종 모델: `lerobot_act_1208_1003_block_sort_real_v4_color@40000`, 비교용 `…@20000`)
 | 키 | 동작 |
 |---|---|
 | `[` `]` | 모델 바꾸기 (`<실행 이름>@<스텝>`, 최근 학습 순) |
