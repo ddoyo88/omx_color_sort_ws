@@ -87,10 +87,10 @@ GPU 없이 노트북에서 학습 과정을 눈으로 보며 돌려 보는 용�
 # 터미널 1: 팔로워 (리더는 꺼도 되고 켜 둬도 됨)
 ros2 launch ~/omx_color_sort_ws/src/omx_block_sort/launch/follower.launch.py port_name:=/dev/ttyACM1
 # 터미널 2: 정책 실행 화면 (터미널 1·2 모두 source scripts/ros_env.sh 먼저)
-~/omx_color_sort_ws/.venv/bin/python scripts/policy_run.py --model v4_color_hl_aug@40000 --record
+~/omx_color_sort_ws/.venv/bin/python scripts/policy_run.py --model v4_color_hl_aug@30000 --record
 ```
 - `--model`은 모델 이름 일부로 처음 불러올 모델을 고름. `@40000`만 쓰면 v3의 40k도 걸리므로 `v4_color_hl_aug@40000`처럼 구체적으로
-  (색 강조 모델: `…_block_sort_real_v4_color_hl_aug@40000`. 예전 `lerobot_act_1208_1003_block_sort_real_v4_color@40000`은 색을 무시함)
+  (색 강조 모델: `…_block_sort_real_v4_color_hl_aug@30000` 권장 — color_check 82%/95%, 40k는 79%/86%. 예전 `lerobot_act_1208_1003_block_sort_real_v4_color@40000`은 색을 무시함)
 | 키 | 동작 |
 |---|---|
 | `[` `]` | 모델 바꾸기 (`<실행 이름>@<스텝>`, 최근 학습 순) |

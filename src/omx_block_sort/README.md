@@ -414,6 +414,9 @@ teleop 루프: 물리+녹화 렌더 약 17 ms + UI 약 16 ms (UI는 15 Hz로 갱
   - 2단계(강의장): `real_view.py --layout-mode` 배치 모드로 재녹화 (같은 배치에서 4색, 매번 블럭을 원래 자리로)
   - 리더마다 그리퍼 범위가 달라 강의장 녹화가 "잡기/놓기 없음"으로 나오던 검사 수정 (`grasp_events`)
   - 배치별 요약(`check_dataset.py`) + 4색 다 있는 배치만 변환(`to_lerobot.py --full-layouts`, `layouts.py`)
+  → 12-09 색 강조 모델 40k 완료 (15k에서 `--resume`으로 이어 학습, loss 0.118). color_check (학습 장면 159개 / 강의장 장면 5개):
+  20k 81% / 86%, **30k 82% / 95%**, 40k 79% / 86% (예전 35% / 38%), 색 바꿨을 때 도착 지점 5.4–6.1 cm 차이
+  → loss는 계속 내려가도 색 맞히기는 20k 이후 그대로 → 30k 권장, 30k·40k를 `export/lerobot_act_1208_2202_block_sort_real_v4_color_hl_aug.tar.gz`(383 MB)로 내보냄
 
 ## 다음 할 일
 - [x] 상단 깊이(RGB-D) 카메라
@@ -431,9 +434,8 @@ teleop 루프: 물리+녹화 렌더 약 17 ms + UI 약 16 ms (UI는 15 Hz로 갱
 - [x] 실제 시연 추가 수집 (v3 색 순서 고정, v4 대상 색 무작위 108개+)
 - [x] 모델에 대상 색 입력 추가 (`to_lerobot.py --color-cond`, 정책 실행 UI 색 버튼)
 - [x] v4 160개 모델(`lerobot_act_1208_1003_…`) 강의장 실행 → 색 입력 무시 확인 ([ISSUES.md](docs/ISSUES.md) #1)
-- [ ] **다음(12-09): 색 강조 모델(`lerobot_act_1208_2202_…v4_color_hl_aug`) 15k에서 이어 학습(`--resume`, [ISSUES.md](docs/ISSUES.md) #1)
-  → 20k·30k·40k color_check → 내보내기 → 강의장 실행**
-  (5k 중간 시험: 학습 장면 81%, 강의장 장면 95% — 예전 모델 35%/38%)
+- [x] 색 강조 모델(`lerobot_act_1208_2202_…v4_color_hl_aug`) 40k 학습 → color_check 30k 82%/95% → 30k·40k 내보내기
+- [ ] **다음: 강의장에서 색 강조 모델 실물 실행** (`--model v4_color_hl_aug@30000`, 색별 5회, 잡고 넣기까지 되는지)
 - [ ] 강의장 배치 모드 재녹화(`block_sort_lab_v1`, 배치 40 × 4색) → 받아서 배치별 요약 보고 고르기
   → `--color-cond --highlight --full-layouts` + `AUG=1` 학습
 - [ ] 강의장 노트북 CPU 추론 설정 변경(`git diff`) 받아서 반영 ([ISSUES.md](docs/ISSUES.md) #5)

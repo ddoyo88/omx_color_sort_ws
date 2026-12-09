@@ -2,18 +2,19 @@
 
 처음 실행하는 사람을 위한 안내입니다.
 
-> **2026-12-08 업데이트**
-> - 지금 모델(`…v4_color`)은 색을 고르는 대로 가지 않고 위치만 보고 움직입니다. 원인과 조치는 [ISSUES.md](ISSUES.md)에 있습니다.
-> - 색 강조 모델(`…v4_color_hl_aug`)을 학습 중입니다. 받으면 아래 순서는 같고 모델 이름만 바뀝니다.
+> **2026-12-09 업데이트**
+> - 예전 모델(`…v4_color`)은 색을 무시하고 위치만 보고 움직였습니다. 원인과 조치는 [ISSUES.md](ISSUES.md)에 있습니다.
+> - 새 모델 **색 강조 모델(`…v4_color_hl_aug`)** 로 바꿨습니다. 시험에서 고른 색으로 가는 비율이 82%(예전 35%)이고, 강의장 장면에서는 95%입니다.
+> - 기본은 **30k**, 비교용으로 40k도 들어 있습니다.
 > - **강의장에서 데이터를 다시 모읍니다** (같은 배치에서 4색, 매번 블럭을 원래 자리로) → [DATA_COLLECTION.md](DATA_COLLECTION.md) "5-1. 배치 모드"
 > - 먼저 `cd ~/omx_color_sort_ws && git pull`로 최신 코드를 받으세요.
 대상: Ubuntu 24.04 + ROS 2 Jazzy + ROBOTIS `~/omx_ws`(open_manipulator)가 이미 설치되어 있고 실물 OMX-F와 연결된 노트북.
 
 ## 받아야 할 것 2가지
 1. **코드**: 이 저장소 (`git clone`)
-2. **학습된 모델 파일**: `lerobot_act_1208_1003_block_sort_real_v4_color.tar.gz` (383 MB)
+2. **학습된 모델 파일**: `lerobot_act_1208_2202_block_sort_real_v4_color_hl_aug.tar.gz` (383 MB)
    - 용량이 커서 Git에는 없습니다. 저장소 주인에게 USB나 드라이브로 받으세요.
-   - 안에 들어 있는 것: 20k·40k 스텝 모델 2개와 안전장치 설정(`runtime_meta.json`)
+   - 안에 들어 있는 것: 30k·40k 스텝 모델 2개와 안전장치 설정(`runtime_meta.json`)
 
 ## 1. 준비 (처음 한 번, 인터넷 필요)
 ```bash
@@ -26,8 +27,8 @@ sudo apt install fonts-noto-cjk ros-jazzy-rmw-cyclonedds-cpp                    
 ```
 모델 파일을 **`~/Downloads`(다운로드 폴더)에 넣은 뒤** 아래를 붙여 넣습니다 (다른 곳에 뒀다면 `~/Downloads`만 바꾸기):
 ```bash
-tar -xzf ~/Downloads/lerobot_act_1208_1003_block_sort_real_v4_color.tar.gz -C ~/omx_color_sort_ws
-ls ~/omx_color_sort_ws/models/lerobot_act_1208_1003_block_sort_real_v4_color/checkpoints   # 020000 040000 이 보이면 OK
+tar -xzf ~/Downloads/lerobot_act_1208_2202_block_sort_real_v4_color_hl_aug.tar.gz -C ~/omx_color_sort_ws
+ls ~/omx_color_sort_ws/models/lerobot_act_1208_2202_block_sort_real_v4_color_hl_aug/checkpoints   # 030000 040000 이 보이면 OK
 ```
 압축 안의 내용이 `~/omx_color_sort_ws/models/` 아래로 풀립니다. tar.gz 파일은 그 자리에 남고, 풀고 나면 지워도 됩니다.
 이미 클론해 둔 경우에는 `cd ~/omx_color_sort_ws && git pull`로 최신 코드를 받으세요.
@@ -50,15 +51,16 @@ ros2 launch ~/omx_color_sort_ws/src/omx_block_sort/launch/follower.launch.py por
 터미널 2 — 정책 실행 화면:
 ```bash
 source ~/omx_color_sort_ws/src/omx_block_sort/scripts/ros_env.sh
-# 40k 모델로 시작 (실행 영상도 녹화). 20k로 하려면 v4_color@20000
-~/omx_color_sort_ws/.venv/bin/python ~/omx_color_sort_ws/src/omx_block_sort/scripts/policy_run.py --model v4_color@40000 --record
+# 30k 모델로 시작 (실행 영상도 녹화). 40k로 하려면 v4_color_hl_aug@40000
+~/omx_color_sort_ws/.venv/bin/python ~/omx_color_sort_ws/src/omx_block_sort/scripts/policy_run.py --model v4_color_hl_aug@30000 --record
 ```
-화면 위쪽 모델 이름이 `lerobot_act_1208_1003_block_sort_real_v4_color@40000`인지 확인하세요.
+화면 위쪽 모델 이름이 `lerobot_act_1208_2202_block_sort_real_v4_color_hl_aug@30000`인지 확인하세요.
+(예전 `lerobot_act_1208_1003_block_sort_real_v4_color`도 풀어 두었다면 `[` `]`로 바꿀 때 섞여 보이니 이름 끝 `_hl_aug`를 확인하세요.)
 
 ## 4. 조작
 | 키 | 동작 |
 |---|---|
-| `[` `]` | 모델 바꾸기 — `…v4_color@20000`, `…v4_color@40000` |
+| `[` `]` | 모델 바꾸기 — `…v4_color_hl_aug@30000`, `…v4_color_hl_aug@40000` |
 | `1` `2` `3` `4` | 대상 색: 빨강 · 노랑 · 파랑 · 초록 (고르지 않으면 실행 안 됨) |
 | `h` | 시작 자세(접힌 자세)로 이동 |
 | `r` | 실행 |
@@ -78,13 +80,13 @@ source ~/omx_color_sort_ws/src/omx_block_sort/scripts/ros_env.sh
 - 화면의 "실행 녹화"를 켜면 영상이 `~/omx_color_sort_ws/rollouts/`에 남습니다.
 
 ## 5. 결과 전달
-20k·40k 모델을 **색별로 5회씩** 실행하고, 실패했다면 어떤 실패인지 적어 주세요:
+30k·40k 모델을 **색별로 5회씩** 실행하고, 실패했다면 어떤 실패인지 적어 주세요:
 - 다른 색 블럭으로 감
 - 맞는 블럭으로 갔지만 빗나감(몇 cm)
 - 잡았다가 떨어뜨림
 - 머뭇거림·떨림·멈춤
 
-전달할 파일: `~/omx_color_sort_ws/models/lerobot_act_1208_1003_block_sort_real_v4_color/checkpoints/*/pretrained_model/eval.csv`
+전달할 파일: `~/omx_color_sort_ws/models/lerobot_act_1208_2202_block_sort_real_v4_color_hl_aug/checkpoints/*/pretrained_model/eval.csv`
 (실행 녹화를 켰다면 `~/omx_color_sort_ws/rollouts/`도)
 
 ## 문제가 생기면
