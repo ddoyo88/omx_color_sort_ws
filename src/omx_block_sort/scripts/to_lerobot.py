@@ -22,11 +22,17 @@ real_view.py / teleop_leader.py가 저장한 ALOHA형 HDF5를 LeRobot 형식으�
   ACT는 문장(task)을 입력으로 쓰지 않으므로, 실행 때 고른 색을 모델에 알려 주는 용도.
   기본 출력 이름: <src 폴더 이름>_color
 
+--src 여러 개: 한 데이터셋으로 합침. 이름은 첫 폴더 이름 + 나머지 폴더의 마지막 부분
+  (block_sort_real_v4 + block_sort_real_v3 → block_sort_real_v4_v3). 출력 폴더에 sources.json(원본 폴더 목록)을 남기고,
+  실행 때 lerobot_policy.py가 이걸로 안전장치 통계를 계산함. **시작 자세 기준은 첫 --src만 씀** (v3처럼 움직이는 중에
+  시작한 녹화가 섞여도 "접힌 자세 근처에서만 시작" 검사가 흐려지지 않게). --full-layouts는 layout_id가 있는 폴더에만 적용.
+
 성공 판정: 블럭 1개 모드는 attrs `success`가 항상 False로 저장되므로(mask.all()) `success_mask[대상 색]`으로 판단.
 실패 에피소드는 기본으로 건너뜀 (--keep-failed로 포함).
 """
 import argparse
 import glob
+import json
 import os
 import shutil
 import sys
@@ -46,7 +52,8 @@ CAMS = ('top', 'wrist')
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument('--src', default='~/omx_color_sort_ws/datasets/block_sort_real_v2')
+    ap.add_argument('--src', nargs='+', default=['~/omx_color_sort_ws/datasets/block_sort_real_v2'],
+                    help='HDF5 폴더. 여러 개면 합침 (첫 폴더가 시작 자세 기준)')
     ap.add_argument('--out', default=None, help='기본: ~/omx_color_sort_ws/datasets/lerobot/<src 폴더 이름>')
     ap.add_argument('--repo-id', default=None, help='기본: local/<src 폴더 이름>')
     ap.add_argument('--limit', type=int, default=0, help='앞에서 N개만 (시험용)')
@@ -62,22 +69,34 @@ def main():
 
     from lerobot.datasets.lerobot_dataset import LeRobotDataset
 
-    src = os.path.expanduser(args.src)
-    name = (os.path.basename(os.path.normpath(src)) + ('_color' if args.color_cond else '')
-            + ('_hl' if args.highlight else ''))
+    srcs = [os.path.abspath(os.path.expanduser(s)) for s in args.src]
+    bases = [os.path.basename(os.path.normpath(s)) for s in srcs]
+    base = bases[0] + ''.join('_' + b.rsplit('_', 1)[-1] for b in bases[1:])   # v4 + v3 → …_v4_v3
+    name = base + ('_color' if args.color_cond else '') + ('_hl' if args.highlight else '')
     out = os.path.expanduser(args.out or f'~/omx_color_sort_ws/datasets/lerobot/{name}')
     repo_id = args.repo_id or f'local/{name}'
-    paths = sorted(glob.glob(os.path.join(src, 'episode_*.hdf5')))
-    if args.full_layouts:
-        groups = LY.read(paths, args.min_motion)
-        for line in LY.summary_lines(groups):
-            print(line)
-        paths = LY.full_layout_paths(paths, args.min_motion)
-        print(f'--full-layouts: 녹화 {len(paths)}개 사용', flush=True)
+    paths = []
+    for src in srcs:
+        ps = sorted(glob.glob(os.path.join(src, 'episode_*.hdf5')))
+        if not ps:
+            sys.exit(f'에피소드 없음: {src}')
+        if args.full_layouts:
+            groups = LY.read(ps, args.min_motion)
+            if groups:
+                for line in LY.summary_lines(groups):
+                    print(line)
+                ps = LY.full_layout_paths(ps, args.min_motion)
+                print(f'--full-layouts: {os.path.basename(src)} 녹화 {len(ps)}개 사용', flush=True)
+            elif len(srcs) > 1:
+                print(f'--full-layouts: {os.path.basename(src)}는 배치 번호가 없어 전부 사용', flush=True)
+            else:
+                ps = []
+        print(f'{os.path.basename(src)}: {len(ps)}개', flush=True)
+        paths += ps
     if args.limit:
         paths = paths[:args.limit]
     if not paths:
-        sys.exit(f'에피소드 없음: {src}')
+        sys.exit(f'에피소드 없음: {srcs}')
     if os.path.exists(out):
         if not args.overwrite:
             sys.exit(f'이미 있음: {out} (다시 만들려면 --overwrite)')
@@ -133,6 +152,8 @@ def main():
         used += 1
         print(f'[{i + 1}/{len(paths)}] {os.path.basename(p)} {color} {len(act)} frames', flush=True)
     ds.finalize()
+    with open(os.path.join(out, 'sources.json'), 'w') as f:      # 실행 때 안전장치 통계용 (lerobot_policy.py)
+        json.dump({'sources': srcs, 'start_source': srcs[0]}, f, indent=1)
     print(f'완료: {used}개 에피소드 → {out} (repo_id {repo_id}), 건너뜀 {len(skipped)}개 {skipped}')
 
 

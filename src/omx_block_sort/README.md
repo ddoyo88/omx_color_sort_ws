@@ -417,6 +417,9 @@ teleop 루프: 물리+녹화 렌더 약 17 ms + UI 약 16 ms (UI는 15 Hz로 갱
   → 12-09 색 강조 모델 40k 완료 (15k에서 `--resume`으로 이어 학습, loss 0.118). color_check (학습 장면 159개 / 강의장 장면 5개):
   20k 81% / 86%, **30k 82% / 95%**, 40k 79% / 86% (예전 35% / 38%), 색 바꿨을 때 도착 지점 5.4–6.1 cm 차이
   → loss는 계속 내려가도 색 맞히기는 20k 이후 그대로 → 30k 권장, 30k·40k를 `export/lerobot_act_1208_2202_block_sort_real_v4_color_hl_aug.tar.gz`(383 MB)로 내보냄
+  → v3 확인: 상자 고정(놓은 위치 표준편차 0.8 cm, v4와 1.4–1.9 cm 차이), 블럭은 색마다 거의 같은 2×2 자리(빨강 왼쪽 위·파랑 오른쪽 위·
+  노랑 왼쪽 아래·초록 오른쪽 아래, 잡은 위치 표준편차 2 cm, v4는 4 cm) → 색↔위치 지름길이 있음. 그래도 데이터 양을 늘리는 실험으로
+  `to_lerobot.py --src v4 v3`(여러 폴더 합치기, 시작 자세 기준은 첫 폴더만) → `block_sort_real_v4_v3_color_hl` 259개 변환
 
 ## 다음 할 일
 - [x] 상단 깊이(RGB-D) 카메라
@@ -435,7 +438,11 @@ teleop 루프: 물리+녹화 렌더 약 17 ms + UI 약 16 ms (UI는 15 Hz로 갱
 - [x] 모델에 대상 색 입력 추가 (`to_lerobot.py --color-cond`, 정책 실행 UI 색 버튼)
 - [x] v4 160개 모델(`lerobot_act_1208_1003_…`) 강의장 실행 → 색 입력 무시 확인 ([ISSUES.md](docs/ISSUES.md) #1)
 - [x] 색 강조 모델(`lerobot_act_1208_2202_…v4_color_hl_aug`) 40k 학습 → color_check 30k 82%/95% → 30k·40k 내보내기
-- [ ] **다음: 강의장에서 색 강조 모델 실물 실행** (`--model v4_color_hl_aug@30000`, 색별 5회, 잡고 넣기까지 되는지)
+- [ ] **다음(12-10): v4+v3 학습** — 변환은 끝남. `AUG=1 DATASET=block_sort_real_v4_v3_color_hl scripts/train_lerobot.sh`
+  → color_check(v4 장면·강의장 장면)로 지금 모델(30k 82%/95%)과 비교, 나쁘면 v3는 뺌
+- [ ] 상자를 보고 넣는지, 위치를 외웠는지 시험 (상단 영상에서 상자만 옮겨 넣어 보기 / 실물에서 상자 2–3 cm 옮기기).
+  외웠다면 강의장 녹화에서 배치마다 상자 위치도 바꾸기
+- [ ] **강의장에서 색 강조 모델 실물 실행** (`--model v4_color_hl_aug@30000`, 색별 5회, 잡고 넣기까지 되는지)
 - [ ] 강의장 배치 모드 재녹화(`block_sort_lab_v1`, 배치 40 × 4색) → 받아서 배치별 요약 보고 고르기
   → `--color-cond --highlight --full-layouts` + `AUG=1` 학습
 - [ ] 강의장 노트북 CPU 추론 설정 변경(`git diff`) 받아서 반영 ([ISSUES.md](docs/ISSUES.md) #5)

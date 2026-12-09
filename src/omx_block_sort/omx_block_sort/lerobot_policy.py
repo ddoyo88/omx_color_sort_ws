@@ -56,19 +56,29 @@ class LeRobotPolicy:
         ds_name = os.path.basename(os.path.normpath(tc['dataset']['root'] or tc['dataset']['repo_id']))
         # 변환 이름 꼬리 (to_lerobot.py): _color = 색 원-핫 입력, _hl = 대상 색만 컬러로 남긴 영상
         self.highlight = ds_name.endswith('_hl')
+        conv = os.path.join(WS, 'datasets', 'lerobot', ds_name)
         for suffix in ('_hl', '_color'):                             # 변환본 → 같은 HDF5 원본
             if ds_name.endswith(suffix):
                 ds_name = ds_name[:-len(suffix)]
-        src = os.path.join(WS, 'datasets', ds_name)                  # 변환 전 HDF5 원본
-        episodes = sorted(glob.glob(os.path.join(src, 'episode_*.hdf5')))
+        srcs = [os.path.join(WS, 'datasets', ds_name)]               # 변환 전 HDF5 원본
+        start_src = srcs[0]
+        try:                                                         # 여러 폴더를 합친 변환 (to_lerobot.py --src A B)
+            with open(os.path.join(conv, 'sources.json')) as f:
+                sj = json.load(f)
+            srcs, start_src = sj['sources'], sj['start_source']
+        except (OSError, ValueError, KeyError):
+            pass
+        episodes = sorted(p for s in srcs for p in glob.glob(os.path.join(s, 'episode_*.hdf5')))
+        start_eps = sorted(glob.glob(os.path.join(start_src, 'episode_*.hdf5')))
+        src = srcs[0]
         try:
             self.step = int(os.path.basename(os.path.dirname(model_dir)))
         except ValueError:
             self.step = 0
-        self.meta = {'datasets': [src], 'train_episodes': episodes, 'backend': 'lerobot',
+        self.meta = {'datasets': srcs, 'train_episodes': episodes, 'backend': 'lerobot',
                      'highlight': self.highlight}
         self.history = {'val_loss': []}
-        self.stats, info = self._runtime_meta(model_dir, episodes)
+        self.stats, info = self._runtime_meta(model_dir, episodes, start_eps)
         self.meta.update(info)
 
         cmd = [VENV_PY, SERVER, model_dir] + (['--device', device] if device else [])
@@ -85,7 +95,7 @@ class LeRobotPolicy:
         self.cfg = {'chunk': info['chunk'], 'img_h': self.h, 'img_w': self.w}
 
     @classmethod
-    def _runtime_meta(cls, model_dir, episodes):
+    def _runtime_meta(cls, model_dir, episodes, start_eps=None):
         """안전장치 통계 + 학습 데이터 정보. 실행 폴더의 runtime_meta.json에 저장해 두고 다음부터 그것을 씀
         → 모델 폴더(models/lerobot_act_*)만 다른 PC에 복사해도 HDF5 원본 없이 같은 안전장치로 실행."""
         run_dir = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(model_dir))))
@@ -95,7 +105,7 @@ class LeRobotPolicy:
                 m = json.load(f)
             stats = {k: np.asarray(m[k], np.float32) for k in ('action_min', 'action_max', 'start_qpos') if k in m}
             return stats, {'mode': m.get('mode', 'full'), 'real': bool(m.get('real', False))}
-        stats = cls._stats(episodes)
+        stats = cls._stats(episodes, start_eps)
         info = {'mode': 'full', 'real': False}
         if episodes:
             with h5py.File(episodes[0], 'r') as f:
@@ -110,12 +120,15 @@ class LeRobotPolicy:
         return stats, info
 
     @staticmethod
-    def _stats(episodes):
+    def _stats(episodes, start_eps=None):
+        """행동 범위는 학습한 녹화 전체, 시작 자세는 start_eps(기본: 전체)의 첫 프레임 평균."""
         acts, starts = [], []
+        start_set = set(start_eps) if start_eps else None
         for p in episodes:
             with h5py.File(p, 'r') as f:
                 acts.append(f['action'][:])
-                starts.append(f['observations/qpos'][0])
+                if start_set is None or p in start_set:
+                    starts.append(f['observations/qpos'][0])
         if not acts:
             return {}
         a = np.concatenate(acts)
