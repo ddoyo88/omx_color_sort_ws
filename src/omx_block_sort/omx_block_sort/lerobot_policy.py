@@ -62,14 +62,20 @@ class LeRobotPolicy:
                 ds_name = ds_name[:-len(suffix)]
         srcs = [os.path.join(WS, 'datasets', ds_name)]               # 변환 전 HDF5 원본
         start_src = srcs[0]
+        chosen = None
         try:                                                         # 여러 폴더를 합친 변환 (to_lerobot.py --src A B)
             with open(os.path.join(conv, 'sources.json')) as f:
                 sj = json.load(f)
             srcs, start_src = sj['sources'], sj['start_source']
+            chosen = sj.get('episodes')                              # --episodes/--exclude로 고른 녹화
         except (OSError, ValueError, KeyError):
             pass
-        episodes = sorted(p for s in srcs for p in glob.glob(os.path.join(s, 'episode_*.hdf5')))
-        start_eps = sorted(glob.glob(os.path.join(start_src, 'episode_*.hdf5')))
+        if chosen:
+            episodes = sorted(p for p in chosen if os.path.exists(p))
+            start_eps = [p for p in episodes if os.path.dirname(p) == start_src]
+        else:
+            episodes = sorted(p for s in srcs for p in glob.glob(os.path.join(s, 'episode_*.hdf5')))
+            start_eps = sorted(glob.glob(os.path.join(start_src, 'episode_*.hdf5')))
         src = srcs[0]
         try:
             self.step = int(os.path.basename(os.path.dirname(model_dir)))

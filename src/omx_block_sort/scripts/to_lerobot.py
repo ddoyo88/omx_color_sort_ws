@@ -27,6 +27,10 @@ real_view.py / teleop_leader.py가 저장한 ALOHA형 HDF5를 LeRobot 형식으�
   실행 때 lerobot_policy.py가 이걸로 안전장치 통계를 계산함. **시작 자세 기준은 첫 --src만 씀** (v3처럼 움직이는 중에
   시작한 녹화가 섞여도 "접힌 자세 근처에서만 시작" 검사가 흐려지지 않게). --full-layouts는 layout_id가 있는 폴더에만 적용.
 
+--episodes / --exclude: 폴더별로 쓸 번호를 고름. `폴더이름끝=번호들` (번호는 episode_XXXX의 XXXX, 범위 a-b 가능).
+  예: --episodes v5=27-144 --exclude v5=86,95,108  (v5 앞쪽 0–26은 예전 방식 녹화라 뺌)
+  고른 녹화 목록은 sources.json의 episodes에 남고, 실행 때 안전장치 통계도 이 목록으로 계산.
+
 성공 판정: 블럭 1개 모드는 attrs `success`가 항상 False로 저장되므로(mask.all()) `success_mask[대상 색]`으로 판단.
 실패 에피소드는 기본으로 건너뜀 (--keep-failed로 포함).
 """
@@ -50,6 +54,34 @@ JOINTS = ['joint1', 'joint2', 'joint3', 'joint4', 'joint5', 'gripper_joint_1']
 CAMS = ('top', 'wrist')
 
 
+def _nums(spec):
+    out = set()
+    for part in spec.split(','):
+        part = part.strip()
+        if '-' in part:
+            a, b = part.split('-')
+            out.update(range(int(a), int(b) + 1))
+        elif part:
+            out.add(int(part))
+    return out
+
+
+def _by_folder(items, srcs):
+    """['v5=27-144', …] → {src 경로: 번호 집합}."""
+    out = {}
+    for it in items:
+        key, _, spec = it.partition('=')
+        hit = [s for s in srcs if os.path.basename(s).endswith(key)]
+        if len(hit) != 1:
+            sys.exit(f'폴더를 하나로 못 찾음: {it} → {hit}')
+        out.setdefault(hit[0], set()).update(_nums(spec))
+    return out
+
+
+def _epnum(p):
+    return int(os.path.basename(p)[len('episode_'):-len('.hdf5')])
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('--src', nargs='+', default=['~/omx_color_sort_ws/datasets/block_sort_real_v2'],
@@ -64,6 +96,10 @@ def main():
     ap.add_argument('--full-layouts', action='store_true',
                     help='배치 모드 녹화에서 4색이 모두 있는 배치만 (layout_id 없는 녹화는 뺌)')
     ap.add_argument('--highlight', action='store_true', help='대상 색만 컬러, 나머지 흑백 (이름 뒤 _hl)')
+    ap.add_argument('--episodes', nargs='*', default=[], metavar='폴더=번호',
+                    help='폴더별 사용할 번호 (예: v5=27-144). 폴더는 이름 끝부분으로 찾음')
+    ap.add_argument('--exclude', nargs='*', default=[], metavar='폴더=번호',
+                    help='폴더별 뺄 번호 (예: v5=86,95,108)')
     ap.add_argument('--overwrite', action='store_true', help='--out 폴더가 있으면 지우고 다시 만듦')
     args = ap.parse_args()
 
@@ -75,11 +111,16 @@ def main():
     name = base + ('_color' if args.color_cond else '') + ('_hl' if args.highlight else '')
     out = os.path.expanduser(args.out or f'~/omx_color_sort_ws/datasets/lerobot/{name}')
     repo_id = args.repo_id or f'local/{name}'
+    pick, drop = _by_folder(args.episodes, srcs), _by_folder(args.exclude, srcs)
     paths = []
     for src in srcs:
         ps = sorted(glob.glob(os.path.join(src, 'episode_*.hdf5')))
         if not ps:
             sys.exit(f'에피소드 없음: {src}')
+        if src in pick:
+            ps = [p for p in ps if _epnum(p) in pick[src]]
+        if src in drop:
+            ps = [p for p in ps if _epnum(p) not in drop[src]]
         if args.full_layouts:
             groups = LY.read(ps, args.min_motion)
             if groups:
@@ -117,7 +158,7 @@ def main():
 
     ds = LeRobotDataset.create(repo_id=repo_id, fps=fps, features=features, root=out,
                                robot_type='omx_f', use_videos=True)
-    used, skipped = 0, []
+    used, skipped, used_paths = 0, [], []
     for i, p in enumerate(paths):
         with h5py.File(p) as f:
             attrs = dict(f.attrs)
@@ -150,10 +191,12 @@ def main():
             ds.add_frame(frame)
         ds.save_episode()
         used += 1
+        used_paths.append(p)
         print(f'[{i + 1}/{len(paths)}] {os.path.basename(p)} {color} {len(act)} frames', flush=True)
     ds.finalize()
     with open(os.path.join(out, 'sources.json'), 'w') as f:      # 실행 때 안전장치 통계용 (lerobot_policy.py)
-        json.dump({'sources': srcs, 'start_source': srcs[0]}, f, indent=1)
+        json.dump({'sources': srcs, 'start_source': srcs[0], 'episodes': used_paths,
+                   'select': {'episodes': args.episodes, 'exclude': args.exclude}}, f, indent=1)
     print(f'완료: {used}개 에피소드 → {out} (repo_id {repo_id}), 건너뜀 {len(skipped)}개 {skipped}')
 
 
