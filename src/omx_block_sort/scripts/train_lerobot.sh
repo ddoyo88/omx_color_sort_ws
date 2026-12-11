@@ -10,7 +10,13 @@
 #   색상(hue) 변화는 넣지 않음 — 색으로 블럭을 고르는 과제라 색이 바뀌면 안 됨.
 #   강의장 영상은 내 녹화보다 평균 밝기 1.6배, 상자가 약 2 cm 밀려 있었음 (docs/ISSUES.md #3).
 #
-# 결과: ~/omx_color_sort_ws/models/lerobot_act_<날짜>_<데이터셋>/checkpoints/<스텝>/pretrained_model
+# POLICY=smolvla: 미리 학습된 SmolVLA(lerobot/smolvla_base, 약 4.5억 파라미터)를 이어 학습 (문장 task 입력).
+#   카메라 이름을 base 모델 것으로 바꿔 넣음: top→camera1, wrist→camera2 (camera3은 빈 영상으로 채워짐).
+#   데이터는 색 원-핫·색 강조 없는 변환본을 권장 (말로만 색을 알려 줘야 VLA 비교가 됨): 예) block_sort_real_v5_v4
+#   처음 실행 때 인터넷 필요 (base 모델·SmolVLM2 토크나이저 내려받음, ~/.cache/huggingface). docs/SMOLVLA.md
+#   POLICY=smolvla DATASET=block_sort_real_v5_v4 STEPS=30000 BATCH=8 scripts/train_lerobot.sh
+#
+# 결과: ~/omx_color_sort_ws/models/lerobot_<act|smolvla>_<날짜>_<데이터셋>/checkpoints/<스텝>/pretrained_model
 # 학습 설정(배치·스텝)은 RTX 4050 Laptop(6 GB) 기준 시작값 — 실측 후 조정 (UNVERIFIED).
 set -euo pipefail
 WS="$HOME/omx_color_sort_ws"
@@ -20,8 +26,15 @@ STEPS="${STEPS:-40000}"
 BATCH="${BATCH:-8}"
 DEVICE="${DEVICE:-cuda}"
 AUG="${AUG:-0}"
-OUT="$WS/models/lerobot_act_$(date +%m%d_%H%M)_${DATASET}$([ "$AUG" = 1 ] && echo _aug)"
+POLICY="${POLICY:-act}"
+OUT="$WS/models/lerobot_${POLICY}_$(date +%m%d_%H%M)_${DATASET}$([ "$AUG" = 1 ] && echo _aug)"
 EXTRA=()
+if [ "$POLICY" = smolvla ]; then
+    EXTRA+=(--policy.path=lerobot/smolvla_base
+            '--rename_map={"observation.images.top": "observation.images.camera1", "observation.images.wrist": "observation.images.camera2"}')
+else
+    EXTRA+=(--policy.type="$POLICY")
+fi
 if [ "$AUG" = 1 ]; then
     EXTRA+=(--dataset.image_transforms.enable=true
             --dataset.image_transforms.max_num_transforms=3
@@ -36,7 +49,6 @@ fi
 exec "$PY/lerobot-train" \
     --dataset.repo_id="local/${DATASET}" \
     --dataset.root="$WS/datasets/lerobot/${DATASET}" \
-    --policy.type=act \
     --policy.device="$DEVICE" \
     --policy.push_to_hub=false \
     --batch_size="$BATCH" \
@@ -44,6 +56,6 @@ exec "$PY/lerobot-train" \
     --save_freq=5000 \
     --log_freq=100 \
     --num_workers=4 \
-    --job_name="act_${DATASET}" \
+    --job_name="${POLICY}_${DATASET}" \
     --output_dir="$OUT" \
     "${EXTRA[@]}"

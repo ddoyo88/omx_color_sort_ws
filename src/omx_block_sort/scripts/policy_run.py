@@ -13,6 +13,11 @@
 
 명령 토픽은 자동 선택: 팔로워가 /follower/joint_trajectory를 받으면 그쪽, 아니면 /leader/joint_trajectory.
 키: r 실행 · space 정지 · h 시작 자세로 · y 성공 · f 실패 · x 판정 안 함 · [ ] 모델 · q 종료
+말로 실행 (다시 학습 없음, omx_block_sort/command.py):
+  이 터미널에 "빨간 블럭 넣어줘" 입력 + Enter → 대상 색 빨강, 시작 자세가 아니면 먼저 이동한 뒤 자동 실행.
+  "멈춰" 정지 · "처음 자세" · "성공"/"실패" 기록. 다른 터미널·음성 인식에서는 ROS 토픽으로:
+    ros2 topic pub --once /block_sort/command std_msgs/msg/String "{data: '파란 블럭 옮겨'}"
+  SmolVLA 모델은 같은 색으로 학습 문장("Put the blue block in the blue box")을 만들어 모델에 줌.
 결과는 models/<모델>/eval.csv에 쌓이고, "실행 녹화"를 켜면 rollouts/<모델>/<real|sim>/episode_*.hdf5로 저장.
 """
 import argparse
@@ -27,6 +32,7 @@ import numpy as np
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from omx_block_sort import command as CMD  # noqa: E402
 from omx_block_sort import highlight as HL  # noqa: E402
 from omx_block_sort import policy_runner as P  # noqa: E402
 from omx_block_sort import scene as S  # noqa: E402
@@ -80,6 +86,10 @@ class RealIO:
                     self.qv = np.array([v.get(j, 0.0) for j in JOINTS])
                     self.qt = time.time()
         self.node.create_subscription(JointState, args.follower_topic, on_js, qos_profile_sensor_data)
+        self.on_command = None                      # Session.say (말로 실행)
+        from std_msgs.msg import String
+        self.node.create_subscription(String, '/block_sort/command',
+                                      lambda m: self.on_command and self.on_command(m.data), 10)
         threading.Thread(target=rclpy.spin, args=(self.node,), daemon=True).start()
         if self.topic == 'auto':       # launch/follower.launch.py면 /follower/..., ROBOTIS 원본이면 /leader/...
             time.sleep(1.0)
@@ -211,7 +221,11 @@ class Session:
         self.status = ''
         self.obs, self.why = None, ''
         self.mask0 = np.zeros(len(S.COLOR_NAMES), bool)
+        self.pending_run = False      # 말로 "옮겨": 시작 자세로 간 뒤 자동 실행
+        self.last_say = ''
         self.lock = threading.RLock()
+        if hasattr(io, 'on_command'):
+            io.on_command = self.say
         if args.model:
             pick = [m for m in self.models if args.model in P.L.display_name(m)]
             self.models = pick + [m for m in self.models if m not in pick]
@@ -253,6 +267,42 @@ class Session:
             self.runner.policy.set_target(self.target)
         if self.target:
             self.status = f'대상 색: {COLOR_KR[self.target]}'
+
+    @locked
+    def say(self, text):
+        """말·글 지시 처리 (터미널 입력 또는 /block_sort/command 토픽)."""
+        c = CMD.parse(text)
+        self.last_say = c['text']
+        act, color = c['action'], c['color']
+        if act == 'stop':
+            self.pending_run = False
+            self.stop('정지 (말)')
+            return
+        if act in ('success', 'fail'):
+            self.verdict(act == 'success')
+            return
+        if color:
+            if self.runner is not None and self.runner.state == 'running':
+                self.status = f'"{c["text"]}" — 실행 중에는 색을 못 바꿈 ("멈춰" 먼저)'
+                return
+            self.set_target(color)
+        if act == 'home':
+            self.go_start_pose()
+        elif act == 'run':
+            r = self.runner
+            if r is None or self.busy:
+                self.status = f'"{c["text"]}" — 지금은 실행할 수 없음 (판정 y/f 또는 정지 먼저)'
+                return
+            if self.obs is not None and r.near_start(self.obs['qpos']):
+                self.start()
+            else:
+                self.pending_run = True               # 시작 자세 도착하면 tick에서 실행
+                self.go_start_pose()
+                if r.state == 'homing':
+                    self.status = f'"{c["text"]}" → {COLOR_KR.get(color, "")} — 시작 자세로 이동 후 실행'
+        elif not color and not act:
+            self.status = f'"{c["text"]}" — 알아듣지 못함 (예: 빨간 블럭 넣어줘 / 멈춰)'
+        print(f'[말] {c["text"]} → 색 {color or "-"}, 동작 {act or "-"}', flush=True)
 
     @locked
     def cycle_model(self, d):
@@ -392,6 +442,9 @@ class Session:
             return
         was = r.state
         cmd = r.tick(obs)
+        if self.pending_run and was == 'homing' and r.state == 'idle':   # 말로 "옮겨" → 시작 자세 도착 → 실행
+            self.pending_run = False
+            self.start()
         if was == 'running' and r.state == 'idle' and not self.judge:     # 제어기가 스스로 멈춤 (추종 오차)
             self.run_sec, self.judge = time.time() - self.run_t0, True
             self.status = r.stop_reason + ' — 결과: y 성공 / f 실패 / x 판정 안 함'
@@ -598,6 +651,13 @@ class App:
                      lambda c=c: ses.set_target(c), color=COLOR_RGB[c] if on else (235, 235, 235),
                      fg=(255, 255, 255) if on else COLOR_RGB[c], enabled=can_pick or on, size=13)
         y += 36
+        if ses.last_say:                                  # 말로 실행: 마지막 지시
+            s.text(f'말: "{ses.last_say[:28]}"' + (' → 시작 자세 후 실행' if ses.pending_run else ''), x, y - 4, 12,
+                   BLUE)
+            y += 16
+        if getattr(r.policy, 'language', False) and r.policy.target:
+            s.text(f'모델 문장: {r.policy.task_text()}', x, y - 4, 11, GRAY)
+            y += 16
 
         # 실행 버튼
         idle = r.state == 'idle' and not ses.judge
@@ -739,6 +799,14 @@ def main():
     cv2.setMouseCallback(WIN, app.on_mouse)
 
     stop_ev = threading.Event()
+
+    def read_terminal():          # 말로 실행: 터미널에 한 줄 입력 (한글 입력은 터미널에서 됨)
+        print('[말로 실행] 이 터미널에 지시를 입력하고 Enter (예: 빨간 블럭 넣어줘 / 멈춰)', flush=True)
+        for line in sys.stdin:
+            if line.strip():
+                ses.say(line)
+    if sys.stdin and sys.stdin.isatty():
+        threading.Thread(target=read_terminal, daemon=True).start()
     if not args.sim:              # 실제: 제어는 별도 스레드에서 30 Hz (화면 그리기가 늦어도 제어 주기 유지)
         def control():
             nxt = time.time()

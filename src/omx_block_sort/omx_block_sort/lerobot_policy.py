@@ -1,4 +1,4 @@
-"""LeRobot ACT 체크포인트를 act_lite.Policy와 같은 모양으로 쓰는 어댑터 (policy_runner.Runner용).
+"""LeRobot ACT·SmolVLA 체크포인트를 act_lite.Policy와 같은 모양으로 쓰는 어댑터 (policy_runner.Runner용).
 
 추론은 .venv_lerobot 파이썬의 scripts/lerobot_infer_server.py 자식 프로세스에서 한다
 (ROS 쪽 시스템 파이썬과 torch/numpy 2.x 환경을 섞지 않음).
@@ -96,7 +96,11 @@ class LeRobotPolicy:
         self.h, self.w, self.cams = info['h'], info['w'], info['cams']
         self.device = info['device']
         self.state_dim = int(info.get('state_dim', 6))
-        self.needs_target = self.state_dim == 6 + len(COLORS)       # 대상 색을 입력으로 받는 모델
+        self.policy_type = info.get('type', 'act')
+        self.language = bool(info.get('language', False))           # 문장으로 지시받는 모델 (SmolVLA)
+        # 대상 색을 입력으로 받는 모델: 색 원-핫(ACT _color) 또는 문장(SmolVLA)
+        self.needs_target = self.state_dim == 6 + len(COLORS) or self.language
+        self.instruction = None                                      # 직접 넣은 문장 (없으면 대상 색으로 만듦)
         self.target = None
         self.cfg = {'chunk': info['chunk'], 'img_h': self.h, 'img_w': self.w}
 
@@ -143,16 +147,25 @@ class LeRobotPolicy:
     def set_target(self, color):
         self.target = color if color in COLORS else None
 
+    def task_text(self):
+        """SmolVLA에 줄 문장: 직접 넣은 문장, 없으면 학습 데이터와 같은 형식 (to_lerobot.py)."""
+        if self.instruction:
+            return self.instruction
+        return f'Put the {self.target} block in the {self.target} box' if self.target else ''
+
     def predict(self, images, qpos):
         """images: {'top','wrist': (H,W,3) RGB uint8}, qpos (6,) → (chunk, 6) rad."""
         state = np.asarray(qpos, np.float32)[:6]
-        if self.needs_target:
+        if self.language and self.target is None and not self.instruction:
+            raise RuntimeError('지시 문장(대상 색)이 없음')
+        if self.state_dim == 6 + len(COLORS):
             if self.target is None:
                 raise RuntimeError('대상 색이 정해지지 않음')
             onehot = np.zeros(len(COLORS), np.float32)
             onehot[COLORS.index(self.target)] = 1
             state = np.concatenate([state, onehot])
-        parts = [state.tobytes()]
+        task = self.task_text().encode('utf-8')[:1000] if self.language else b''
+        parts = [state.tobytes(), np.uint16(len(task)).tobytes(), task]
         for c in self.cams:
             img = images[c]
             if img.shape[:2] != (self.h, self.w):
