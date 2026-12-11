@@ -12,8 +12,10 @@
     ~/omx_color_sort_ws/.venv/bin/python scripts/policy_run.py --sim
 
 명령 토픽은 자동 선택: 팔로워가 /follower/joint_trajectory를 받으면 그쪽, 아니면 /leader/joint_trajectory.
-키: r 실행 · space 정지 · h 시작 자세로 · y 성공 · f 실패 · x 판정 안 함 · [ ] 모델 · q 종료
+키: r 실행 · space 정지 · h 시작 자세로 · y 성공 · f 실패 · x 판정 안 함 · [ ] 모델 · v 말하기 · q 종료
 말로 실행 (다시 학습 없음, omx_block_sort/command.py):
+  v(또는 화면 "말하기" 버튼) → 마이크에 "빨강 옮겨줘" → 조용해지면 자동으로 끝 → 글자로 바꿔 아래와 같게 처리
+  (omx_block_sort/voice.py, faster-whisper small CPU, 약 1초). --no-voice로 끔, --mic로 녹음 장치 (arecord -L)
   이 터미널에 "빨간 블럭 넣어줘" 입력 + Enter → 대상 색 빨강, 시작 자세가 아니면 먼저 이동한 뒤 자동 실행.
   "멈춰" 정지 · "처음 자세" · "성공"/"실패" 기록. 다른 터미널·음성 인식에서는 ROS 토픽으로:
     ros2 topic pub --once /block_sort/command std_msgs/msg/String "{data: '파란 블럭 옮겨'}"
@@ -651,6 +653,17 @@ class App:
                      lambda c=c: ses.set_target(c), color=COLOR_RGB[c] if on else (235, 235, 235),
                      fg=(255, 255, 255) if on else COLOR_RGB[c], enabled=can_pick or on, size=13)
         y += 36
+        v = getattr(ses, 'voice', None)                   # 말하기 (v)
+        if v is not None:
+            col = {'listening': RED, 'thinking': ORANGE, 'error': GRAY, 'loading': GRAY}.get(v.state, (60, 60, 160))
+            label = {'listening': '● 듣는 중 (v 끝)', 'thinking': '… 알아듣는 중'}.get(v.state, '말하기 (v)')
+            s.button(x, y, x + 150, y + 26, label, v.toggle, color=col, fg=(255, 255, 255),
+                     enabled=v.state in ('ready', 'listening'), size=12)
+            if v.state == 'listening':
+                s.rect(x + 156, y + 8, x + 156 + int(80 * v.level), y + 18, RED)
+            y += 30
+            s.text(v.msg[:44], x, y - 2, 11, RED if v.state == 'error' else DARK)
+            y += 18
         if ses.last_say:                                  # 말로 실행: 마지막 지시
             s.text(f'말: "{ses.last_say[:28]}"' + (' → 시작 자세 후 실행' if ses.pending_run else ''), x, y - 4, 12,
                    BLUE)
@@ -768,6 +781,8 @@ class App:
             ses.cycle_model(1)
         elif key == ord(']'):
             ses.cycle_model(-1)
+        elif key == ord('v') and getattr(ses, 'voice', None) is not None:
+            ses.voice.toggle()
 
 
 # ───────────────────────── 메인 ─────────────────────────
@@ -787,12 +802,22 @@ def main():
     ap.add_argument('--model', default='', help='처음 불러올 모델 (이름 일부, 예: @20000)')
     ap.add_argument('--seed', type=int, default=100000, help='시뮬 배치 seed (학습 seed와 겹치지 않게)')
     ap.add_argument('--auto-n', type=int, default=20, help='시뮬 자동 반복 횟수')
+    ap.add_argument('--no-voice', action='store_true', help='말하기(v, 마이크 음성 인식) 끔')
+    ap.add_argument('--mic', default='default', help='녹음 장치 (arecord -L), 예: plughw:1,7')
+    ap.add_argument('--stt-model', default='small', help='faster-whisper 모델 (tiny·base·small·medium)')
     ap.add_argument('--headless-test', type=int, default=0, help=argparse.SUPPRESS)
     args = ap.parse_args()
 
     io = SimIO(args) if args.sim else RealIO(args)
     ses = Session(io, args)
     app = App(ses)
+    ses.voice = None
+    if not args.no_voice and not args.headless_test:
+        try:
+            from omx_block_sort.voice import Voice
+            ses.voice = Voice(ses.say, model=args.stt_model, mic=args.mic)
+        except Exception as e:  # noqa: BLE001
+            print(f'[말하기] 쓸 수 없음: {e}', flush=True)
     if args.headless_test:
         return headless_test(ses, app, args.headless_test)
     cv2.namedWindow(WIN, cv2.WINDOW_AUTOSIZE)
@@ -839,6 +864,8 @@ def main():
         if ses.runner is not None:
             ses.runner.stop('종료')         # 더 보내지 않음 → 팔로워는 마지막 명령 자세 유지
         stop_ev.set()
+        if ses.voice is not None:
+            ses.voice.close()
         if not args.sim:
             th.join(timeout=1)
         io.close()

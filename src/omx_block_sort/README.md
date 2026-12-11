@@ -38,6 +38,7 @@ omx_block_sort/
   real_layout.py    실제 녹화 → 시뮬 장면 복원: 정기구학, 잡기/놓기 시점, 상단 영상 블럭 검출·호모그래피, 관절2 보정
   highlight.py      대상 색 강조: 고른 색만 컬러, 나머지 흑백 (to_lerobot --highlight, 실행 때 자동)
   act_lite.py       경량 ACT (CPU 학습용): 모델·데이터 로드·학습 루프·Policy(추론)·TemporalEnsemble
+  voice.py           말하기(v): 마이크 녹음 → faster-whisper 글자 → command.parse
   command.py        말로 실행: "빨간 블럭 넣어줘" → 대상 색·동작(실행/정지/시작 자세/성공·실패)
   lerobot_policy.py LeRobot 모델(ACT·SmolVLA) 어댑터: 추론 서버 자식 프로세스, 안전장치 통계, SmolVLA 문장
 scripts/
@@ -347,14 +348,24 @@ source /opt/ros/jazzy/setup.bash
 - 명령은 `/leader/joint_trajectory`로 30 Hz (녹화 때 리더 명령과 같은 자리), 영상은 녹화와 같게 320×240으로 줄여 입력
 - 안전: 속도 제한(기본 1.0 rad/s), 학습 데이터 명령 범위 밖 차단, 팔 추종 오차 0.4 rad 1초 → 멈춤, 신호 끊김 → 멈춤,
   시작 자세(시연 첫 프레임 평균) 근처에서만 실행, 같은 토픽에 다른 발행자(리더)가 있으면 실행 안 함
-- 키: `r` 실행 · `space` 정지 · `h` 시작 자세로 · `y` 성공 · `f` 실패 · `x` 판정 안 함 · `[ ]` 모델 · `q` 종료
+- 키: `r` 실행 · `space` 정지 · `h` 시작 자세로 · `y` 성공 · `f` 실패 · `x` 판정 안 함 · `[ ]` 모델 · `v` 말하기 · `q` 종료
 - 실행 방식: 시간 앙상블(매 프레임 추론, 추론 약 15 ms) / 덩어리 N프레임씩
 - 결과: `models/<모델>/eval.csv` (실제·시뮬 따로 집계), "실행 녹화" 켜면 `rollouts/<모델>/<real|sim>/`
 - 시뮬은 자동 판정(대상 블럭이 상자 안 + 홈 복귀 0.5초) + 자동 반복 평가
 - 덩어리 실행은 다음 덩어리를 다른 스레드에서 미리 추론 → 추론이 느린 모델(SmolVLA 약 0.46초)도 끊기지 않음
 
 ### 말로 실행 (다시 학습 없음)
-policy_run.py를 띄운 **터미널에 지시를 입력하고 Enter** (한글 입력은 터미널에서 됨), 또는 다른 터미널·음성 인식에서 토픽으로:
+**마이크로 말하기**: 화면에서 `v`(또는 "말하기" 버튼) → "빨강 옮겨줘" → 말이 끝나고 0.8초 조용하면 자동으로 끝
+(`v`를 다시 눌러도 끝) → 약 1초 뒤 글자로 바뀌어 아래 표대로 처리. 끝나면 다시 `v` → "파랑 옮겨줘" …
+- `omx_block_sort/voice.py`: `arecord` 녹음 + faster-whisper `small` (CPU int8, 한국어). 처음 한 번 인터넷 필요
+  (`.venv/bin/pip install faster-whisper`, 모델 약 0.5 GB → `~/.cache/huggingface`)
+- 화면에 듣는 중(빨강)·소리 크기 막대·알아들은 글자가 보임. 말소리가 4초 안에 없으면 취소
+- **마이크 음소거**면 "마이크 소리 0" 표시 → `wpctl set-mute @DEFAULT_SOURCE@ 0` (또는 노트북 마이크 키).
+  USB 마이크 등 다른 장치: `--mic plughw:<카드>,<장치>` (`arecord -l`로 확인). 끄기: `--no-voice`
+- 시험(합성 음성 7문장 + 잡음): 7/7 맞음, 잡음 섞인 "빨강 옮겨줘"는 "빨간 뭉겨져"(색만 고름, 실행 안 함).
+  무음·잡음만 넣으면 아무것도 안 알아들음 — 힌트 문장(initial_prompt)을 넣으면 무음에서 "실패."를 지어내서 뺌 (ISSUES #11)
+
+**글로 입력**: policy_run.py를 띄운 **터미널에 지시를 입력하고 Enter** (한글 입력은 터미널에서 됨), 또는 다른 터미널에서 토픽으로:
 ```bash
 ros2 topic pub --once /block_sort/command std_msgs/msg/String "{data: '파란 블럭 옮겨'}"
 ```
