@@ -68,7 +68,9 @@ docs/
   DATA_COLLECTION.md        실물 데이터 모으기 (배치 모드 포함)
   TRAIN_AND_RUN.md          학습 → 실물 실행 명령어
   RUN_ON_LAB_PC.md          강의장 노트북에서 실행
-  SMOLVLA.md                SmolVLA(문장으로 지시받는 VLA) 설명·학습·실행·ACT와 비교
+  SMOLVLA.md                SmolVLA(문장으로 지시받는 VLA) 설명·학습·실행·ACT와 비교·결과
+  PPT_RESULTS.md            발표용 정리 (ACT 색 강조 → v5+v4 → SmolVLA 비교 → 말하기)
+  LAB_TEST_1212.md          12-12 강의장 시험 목록
   box_net_A4_4boxes.pdf     전개도 A4 가로 1장에 4개 (한 조각 + 옆벽 2장)
   box_net_cross_2pages.pdf  십자 전개도(한 조각 + 풀칠 날개), A4 2장
 ```
@@ -470,6 +472,10 @@ teleop 루프: 물리+녹화 렌더 약 17 ms + UI 약 16 ms (UI는 15 Hz로 갱
   → **말로 실행**(`command.py`, 터미널 입력·`/block_sort/command` 토픽) + **SmolVLA** 학습·실행 지원(문장 전달, 예측 100프레임,
   덩어리 미리 추론), SmolVLA v5+v4 60k는 ACT 학습 뒤 밤새 → 12-12 이 노트북을 강의장에 가져가 실물 비교
   → 발표 자료에 VLA 2장 추가
+  → 결과: v5만 최고 25k 83점 (40k 자동 멈춤), **v5+v4 10k·30k 91.5점** = v4 모델과 같음 (50k 자동 멈춤) → 시연 모델 v5+v4@30000
+  → **말하기(v)**: 마이크 → faster-whisper(CPU) → 말로 실행 (`voice.py`), 무음·잡음에서 지어내기 막음 (ISSUES #11)
+  → SmolVLA: 학습 장면에서는 문장대로 75%, 처음 보는 장면에서는 무작위 수준 (ISSUES #12) → **시연은 ACT + 말하기**, SmolVLA는 비교 결과로
+  → 발표용 정리 [docs/PPT_RESULTS.md](docs/PPT_RESULTS.md), 내일 시험 목록 [docs/LAB_TEST_1212.md](docs/LAB_TEST_1212.md)
 
 ## 다음 할 일
 - [x] 상단 깊이(RGB-D) 카메라
@@ -492,7 +498,7 @@ teleop 루프: 물리+녹화 렌더 약 17 ms + UI 약 16 ms (UI는 15 Hz로 갱
 - [ ] 상자를 보고 넣는지, 위치를 외웠는지 시험 (상단 영상에서 상자만 옮겨 넣어 보기 / 실물에서 상자 2–3 cm 옮기기).
   외웠다면 강의장 녹화에서 배치마다 상자 위치도 바꾸기
 - [x] 강의장 배치 모드 재녹화 받음(v5 145개 → 111개 사용) → v5 / v5+v4 학습 (12-11)
-- [ ] **12-12 강의장 실물 비교** (이 노트북): v4_color_hl_aug@30000 vs v5 최고 vs v5+v4 최고 vs SmolVLA, 색별 5회 + 말로 실행 시연
+- [ ] **12-12 강의장 실물 시험** (이 노트북, [LAB_TEST_1212.md](docs/LAB_TEST_1212.md)): v5+v4@30000 + 말하기, 색별 5회, 파랑·초록만 남은 경우, 시간 남으면 v4@30000·SmolVLA 비교
 - [ ] 강의장 노트북 CPU 추론 설정 변경·보정 수정(`lab_fix.patch`) 받아서 반영 ([ISSUES.md](docs/ISSUES.md) #5)
 - [x] v4 추가 녹화분까지 다시 변환(`--color-cond --overwrite`)·재학습 (12-08 시작)
 - [ ] 시뮬 정책 평가: `policy_run.py --sim` 자동 반복 (자동 반복 2회차 시작 확인 필요) → 25/50/100개 비교
