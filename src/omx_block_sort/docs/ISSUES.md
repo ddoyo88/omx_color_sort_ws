@@ -249,6 +249,8 @@ GPU 추론 약 0.46초 → 매 프레임 추론(앙상블)은 불가, 덩어리 
 **원인 2**: `train_lerobot.sh`의 `OUT=...$([ "$AUG" = 1 ] && echo _aug)` — AUG=0이면 명령 치환이 실패로 끝나 `set -e`로 아무 출력 없이 종료.
 지금까지 ACT는 모두 AUG=1이라 안 드러났고, 증강 없는 SmolVLA에서 처음 걸림.
 **조치**: 신호를 직접 넣고, 스크립트를 `SUFFIX=""; [ "$AUG" = 1 ] && SUFFIX=_aug`로 고쳐 SmolVLA 다시 시작 (15:3x). 약 25분 손실.
+**원인 3** (16:13 발견): 채점 프로그램이 SmolVLA를 `smolvla_@5000`으로 찾음 → 실제 이름 `lerobot_smolvla_1211_1525_…_v5_v4@5000`에 안 맞아 "시험 실패".
+`block_sort_real_v5_v4@<스텝>`으로 고치고 SmolVLA만 다시 감시 (`early_stop_watch.py smolvla`). 5k 점수: 고른 색 39% (무작위 37%, 학습 초기).
 
 ---
 
