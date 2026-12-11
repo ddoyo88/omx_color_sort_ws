@@ -28,7 +28,8 @@ BATCH="${BATCH:-8}"
 DEVICE="${DEVICE:-cuda}"
 AUG="${AUG:-0}"
 POLICY="${POLICY:-act}"
-OUT="$WS/models/lerobot_${POLICY}_$(date +%m%d_%H%M)_${DATASET}$([ "$AUG" = 1 ] && echo _aug)"
+SUFFIX=""; [ "$AUG" = 1 ] && SUFFIX=_aug   # if문 대신 &&만 쓰면 AUG=0일 때 set -e로 조용히 종료됨 (ISSUES #10)
+OUT="$WS/models/lerobot_${POLICY}_$(date +%m%d_%H%M)_${DATASET}${SUFFIX}"
 EXTRA=()
 if [ "$POLICY" = smolvla ]; then
     # 예측 길이 100프레임(3.3초) = ACT와 같게 (기본 50은 잡기 전(평균 4.6초)에 끝나서 color_check로 비교가 안 됨)
