@@ -4,7 +4,7 @@
 SmolVLA는 시간이 남으면 비교로만.
 
 ## 0. 출발 전 (집)
-- [ ] 노트북 충전, 덮지 말고 가져가기 (SmolVLA 학습 00:40 끝 예정 — 끝났는지 `tail models/eval_v5_checkpoints.txt`)
+- [ ] 노트북 충전, 덮지 말고 가져가기 (SmolVLA 학습은 55k에서 그만둠 — 끝난 상태)
 - [ ] 마이크 음소거 풀림 확인: `wpctl get-volume @DEFAULT_SOURCE@` (MUTED 없어야 함)
 
 ## 1. 연결 (10분)
@@ -53,7 +53,7 @@ ws_me && cd src/omx_block_sort && source scripts/ros_env.sh
 `[` `]`로 모델 바꿔 같은 배치에서 색마다 2–3번:
 - [ ] v4_color_hl_aug@30000 (내 녹화만, 시험 점수 같음)
 - [ ] v5_v4_color_hl_aug@10000 (시험 점수 같음)
-- [ ] SmolVLA 마지막 저장본 (`[` `]`에서 `lerobot_smolvla_…@60000`) — 실행 방식 **덩어리** 30으로. 배운 배치(4개, 녹화 때 자리)에서는 75% 정도 기대, 새 배치에서는 기대 낮음
+- [ ] SmolVLA 마지막 저장본 (`[` `]`에서 `lerobot_smolvla_…@55000`) — 실행 방식 **덩어리** 30으로. 배운 배치(4개, 녹화 때 자리)에서는 75% 정도 기대, 새 배치에서는 기대 낮음
 
 ## 6. 문제가 생기면
 | 증상 | 할 일 |
