@@ -22,7 +22,7 @@ PATIENCE = 3
 RUNS = [   # (실행 폴더 패턴, 시험 이름 패턴, 최소 스텝, 끝 스텝)
     ('lerobot_act_*_block_sort_real_v5_color_hl_aug', 'v5_color_hl_aug', 30000, 80000),
     ('lerobot_act_*_block_sort_real_v5_v4_color_hl_aug', 'v5_v4_color_hl_aug', 50000, 100000),
-    ('lerobot_smolvla_*_block_sort_real_v5_v4', 'block_sort_real_v5_v4', 20000, 60000),   # 'smolvla_@5000'은 이름에 안 맞음 (실행 이름 …smolvla_1211_…@5000)
+    ('lerobot_smolvla_*_block_sort_real_v5_v4', 'block_sort_real_v5_v4', 60000, 60000),   # 멈추지 않고 점수만: 15k까지 무작위 수준이라 '최고'가 의미 없음 (ISSUES #12)
 ]
 
 
