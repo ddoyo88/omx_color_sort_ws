@@ -38,6 +38,8 @@ omx_block_sort/
   real_layout.py    실제 녹화 → 시뮬 장면 복원: 정기구학, 잡기/놓기 시점, 상단 영상 블럭 검출·호모그래피, 관절2 보정
   highlight.py      대상 색 강조: 고른 색만 컬러, 나머지 흑백 (to_lerobot --highlight, 실행 때 자동)
   act_lite.py       경량 ACT (CPU 학습용): 모델·데이터 로드·학습 루프·Policy(추론)·TemporalEnsemble
+  command.py        말로 실행: "빨간 블럭 넣어줘" → 대상 색·동작(실행/정지/시작 자세/성공·실패)
+  lerobot_policy.py LeRobot 모델(ACT·SmolVLA) 어댑터: 추론 서버 자식 프로세스, 안전장치 통계, SmolVLA 문장
 scripts/
   sim_ui.py          자동 시연 보기: 3D 뷰어 + 카메라 상태 UI
   teleop_leader.py   리더(OMX-L)로 시뮬 팔로워 조종 + 녹화 (카메라 상태 UI 포함)
@@ -47,6 +49,12 @@ scripts/
   replay_real_in_sim.py  실제 녹화를 시뮬에서 재생 (블럭·상자 위치 복원, 실제·시뮬 나란히, 시뮬 성공 판정)
   export_model.py    학습한 LeRobot 모델을 다른 PC로 옮길 묶음(tar.gz, 추론에 필요한 것만)
   color_check.py     색 입력 시험: 같은 장면에 대상 색만 바꿔 넣어 지시한 블럭으로 가는지 (로봇 없이)
+  swap_check.py      색-위치 시험: 두 블럭 색만 바꾼 가상 영상 → 색을 따라가는지 위치를 따라가는지
+  eval_holdout.sh    강의장 시험 세트(학습에 안 쓴 24개)로 color_check + swap_check
+  early_stop_watch.py 학습 중 저장본마다 eval_holdout으로 채점, 점수가 안 오르면 학습을 멈추고 다음으로
+  to_lerobot.py      HDF5 → LeRobot 데이터셋 (색 입력·색 강조·여러 폴더 합치기·번호 고르기)
+  train_lerobot.sh   LeRobot 학습 (POLICY=act|smolvla, AUG=1 밝기 보강)
+  lerobot_infer_server.py  추론 서버 (.venv_lerobot, ACT·SmolVLA, 문장 전달)
   check_dataset.py   실제 녹화 일괄 검사: 끊김·시작/끝 자세·잡은 블럭 색(손목 영상)·놓은 상자(정기구학)
   policy_run.py      정책 실행 UI: 실제 OMX(또는 --sim)에서 학습한 모델 실행·성공/실패 기록
   train_ui.py        모방학습 UI: 데이터셋 선택 → 경량 ACT 학습(손실 곡선) → 검증 에피소드에서 예측 확인
@@ -59,6 +67,7 @@ docs/
   DATA_COLLECTION.md        실물 데이터 모으기 (배치 모드 포함)
   TRAIN_AND_RUN.md          학습 → 실물 실행 명령어
   RUN_ON_LAB_PC.md          강의장 노트북에서 실행
+  SMOLVLA.md                SmolVLA(문장으로 지시받는 VLA) 설명·학습·실행·ACT와 비교
   box_net_A4_4boxes.pdf     전개도 A4 가로 1장에 4개 (한 조각 + 옆벽 2장)
   box_net_cross_2pages.pdf  십자 전개도(한 조각 + 풀칠 날개), A4 2장
 ```
@@ -342,6 +351,26 @@ source /opt/ros/jazzy/setup.bash
 - 실행 방식: 시간 앙상블(매 프레임 추론, 추론 약 15 ms) / 덩어리 N프레임씩
 - 결과: `models/<모델>/eval.csv` (실제·시뮬 따로 집계), "실행 녹화" 켜면 `rollouts/<모델>/<real|sim>/`
 - 시뮬은 자동 판정(대상 블럭이 상자 안 + 홈 복귀 0.5초) + 자동 반복 평가
+- 덩어리 실행은 다음 덩어리를 다른 스레드에서 미리 추론 → 추론이 느린 모델(SmolVLA 약 0.46초)도 끊기지 않음
+
+### 말로 실행 (다시 학습 없음)
+policy_run.py를 띄운 **터미널에 지시를 입력하고 Enter** (한글 입력은 터미널에서 됨), 또는 다른 터미널·음성 인식에서 토픽으로:
+```bash
+ros2 topic pub --once /block_sort/command std_msgs/msg/String "{data: '파란 블럭 옮겨'}"
+```
+| 말 | 동작 |
+|---|---|
+| "빨간 블럭 넣어줘", "put the red block in the box" | 대상 색 빨강 → 시작 자세가 아니면 먼저 이동 → 자동 실행 |
+| "파랑" | 색만 고름 |
+| "멈춰", "정지", "stop" | 정지 |
+| "처음 자세", "home" | 시작 자세로 |
+| "성공" / "실패" | 결과 기록 |
+- `omx_block_sort/command.py`가 말에서 색·동작만 뽑음. ACT는 그 색을 원-핫으로, SmolVLA는 학습과 같은 문장("Put the red block in the red box")으로 받음
+- 화면 오른쪽에 마지막 지시("말: …")와 SmolVLA에 들어가는 문장이 보임
+
+### SmolVLA (문장으로 지시받는 VLA)
+`POLICY=smolvla scripts/train_lerobot.sh` — 미리 학습된 `lerobot/smolvla_base`를 우리 녹화 + 문장으로 이어 학습.
+처음 실행 때 `.venv_lerobot/bin/pip install "lerobot[smolvla]==0.7.0"` + 인터넷(모델 내려받기). 자세한 내용 [docs/SMOLVLA.md](docs/SMOLVLA.md)
 - ⚠ 시뮬 데이터로만 학습한 모델은 실제 영상에서 동작 보장 없음 → 실제 시연(real_view.py) 수집 후 학습 권장
 
 ## 캘리브레이션이 필요한가?
@@ -422,6 +451,14 @@ teleop 루프: 물리+녹화 렌더 약 17 ms + UI 약 16 ms (UI는 15 Hz로 갱
   `to_lerobot.py --src v4 v3`(여러 폴더 합치기, 시작 자세 기준은 첫 폴더만) → `block_sort_real_v4_v3_color_hl` 259개 변환
   → `swap_check.py`(두 블럭 색만 바꾸기): 예전 v4_color 위치를 따라감 94% · 색 강조 모델 색을 따라감 77%
   → v4+v3 259개 40k 학습: 학습 장면 82–83%, 강의장 90–95%, 색 따라감 76–77% — v4만과 같아서 v3는 쓰지 않음
+- 2026-12-11: 강의장 녹화 v5 145개 받음 → 검사: 0000–0026은 예전 방식(블럭을 상자에 둔 채 / 1개만) → 0027–0144 중 111개 사용,
+  상자 위치가 v4와 4–5 cm 다름 → v5 카메라 보정 따로 ([ISSUES.md](docs/ISSUES.md) #7)
+  → `to_lerobot.py --episodes/--exclude`, 학습에 안 쓴 강의장 장면 24개 시험 세트(`block_sort_lab_holdout`, `eval_holdout.sh`):
+  지금 강의장 모델 v4_color_hl_aug@30000 고른 색 94% · 색 따라감 89%
+  → ACT v5(80k)·v5+v4(100k) 학습 + 저장본마다 자동 채점·점수 안 오르면 멈춤(`early_stop_watch.py`), v5 25k까지 83점(오르는 중)
+  → **말로 실행**(`command.py`, 터미널 입력·`/block_sort/command` 토픽) + **SmolVLA** 학습·실행 지원(문장 전달, 예측 100프레임,
+  덩어리 미리 추론), SmolVLA v5+v4 60k는 ACT 학습 뒤 밤새 → 12-12 이 노트북을 강의장에 가져가 실물 비교
+  → 발표 자료에 VLA 2장 추가
 
 ## 다음 할 일
 - [x] 상단 깊이(RGB-D) 카메라
@@ -443,10 +480,9 @@ teleop 루프: 물리+녹화 렌더 약 17 ms + UI 약 16 ms (UI는 15 Hz로 갱
 - [x] v4+v3 학습(`lerobot_act_1209_2142_…v4_v3_color_hl_aug`) → 82–83% / 90–95% / 색 따라감 76–77%, v4만과 같음 → v3 안 씀
 - [ ] 상자를 보고 넣는지, 위치를 외웠는지 시험 (상단 영상에서 상자만 옮겨 넣어 보기 / 실물에서 상자 2–3 cm 옮기기).
   외웠다면 강의장 녹화에서 배치마다 상자 위치도 바꾸기
-- [ ] **강의장에서 색 강조 모델 실물 실행** (`--model v4_color_hl_aug@30000`, 색별 5회, 잡고 넣기까지 되는지)
-- [ ] 강의장 배치 모드 재녹화(`block_sort_lab_v1`, 배치 40 × 4색) → 받아서 배치별 요약 보고 고르기
-  → `--color-cond --highlight --full-layouts` + `AUG=1` 학습
-- [ ] 강의장 노트북 CPU 추론 설정 변경(`git diff`) 받아서 반영 ([ISSUES.md](docs/ISSUES.md) #5)
+- [x] 강의장 배치 모드 재녹화 받음(v5 145개 → 111개 사용) → v5 / v5+v4 학습 (12-11)
+- [ ] **12-12 강의장 실물 비교** (이 노트북): v4_color_hl_aug@30000 vs v5 최고 vs v5+v4 최고 vs SmolVLA, 색별 5회 + 말로 실행 시연
+- [ ] 강의장 노트북 CPU 추론 설정 변경·보정 수정(`lab_fix.patch`) 받아서 반영 ([ISSUES.md](docs/ISSUES.md) #5)
 - [x] v4 추가 녹화분까지 다시 변환(`--color-cond --overwrite`)·재학습 (12-08 시작)
 - [ ] 시뮬 정책 평가: `policy_run.py --sim` 자동 반복 (자동 반복 2회차 시작 확인 필요) → 25/50/100개 비교
 - [ ] 리더 캘리브레이션 탭으로 영점·그리퍼 보정 (시뮬 teleop용)

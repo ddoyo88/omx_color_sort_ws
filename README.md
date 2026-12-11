@@ -18,11 +18,13 @@ MuJoCo 시뮬에서 작업·데이터 형식을 검증한 뒤, 실제 로봇에�
 | [`src/omx_block_sort`](src/omx_block_sort/README.md) | **블럭 정리** 본체: MuJoCo 씬·IK 전문가, 시뮬/실제 녹화 UI, 경량 ACT 학습 UI, 정책 실행 UI, 팔로워 중계 launch (순수 Python, colcon 빌드 제외) |
 | `src/omx_mujoco` | OMX-F MuJoCo + ros2_control (Gazebo와 같은 컨트롤러) |
 
-## 진행 상황 (2026-12-08)
+## 진행 상황 (2026-12-11)
 - 시뮬: 스크립트 전문가 40/40 에피소드 성공, 리더(가짜 포함) 텔레오퍼레이션 녹화, 커버리지 히트맵
 - 실제: 리더→속도 제한→팔로워 중계 녹화, 대상 색 무작위 시연 v4 100개+ (저장마다 팀 양식 Excel 보고서)
 - 학습: 경량 ACT(CPU) + LeRobot 원본 ACT(GPU, 대상 색 입력) → 강의장 실행에서 **색 입력을 무시**하는 문제 발견
-  → 대상 색 강조 + 밝기 보강으로 재학습: 고른 색으로 가는 비율 35% → 82% (강의장 장면 95%), 강의장에서 배치 모드로 재녹화 중 ([문제·해결 기록](src/omx_block_sort/docs/ISSUES.md))
+  → 대상 색 강조 + 밝기 보강으로 재학습: 고른 색으로 가는 비율 35% → 82% (강의장 장면 95%) ([문제·해결 기록](src/omx_block_sort/docs/ISSUES.md))
+- 강의장 배치 모드 녹화 v5(111개 사용)로 ACT 재학습 중 (저장본마다 강의장 시험 세트로 자동 채점·멈춤)
+- **말로 실행**("빨간 블럭 넣어줘") + **SmolVLA**(문장으로 지시받는 VLA) 비교 ([SMOLVLA.md](src/omx_block_sort/docs/SMOLVLA.md))
 
 **데이터를 직접 모아 보려면 → [실물 데이터 모으기 따라하기](src/omx_block_sort/docs/DATA_COLLECTION.md)**
 

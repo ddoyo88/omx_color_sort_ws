@@ -125,3 +125,25 @@ ros2 launch ~/omx_color_sort_ws/src/omx_block_sort/launch/follower.launch.py por
 | 20k가 40k보다 나음 | 과적합 → 이른 체크포인트 사용 |
 
 데이터를 추가했다면 ① → ② → ③-A(전체 다시 변환 + 처음부터 학습) → ④ 반복.
+
+## ⑥ 강의장 데이터(v5) 학습 · 자동 멈춤 · SmolVLA (12-11)
+```bash
+cd ~/omx_color_sort_ws/src/omx_block_sort
+PY=~/omx_color_sort_ws/.venv_lerobot/bin/python
+SEL="--episodes v5=27-144 --exclude v5=86,95,108"        # v5 앞 27개는 예전 방식 (ISSUES #7)
+# ACT용 (색 입력 + 색 강조)
+$PY scripts/to_lerobot.py --src ~/omx_color_sort_ws/datasets/block_sort_real_v5 $SEL --color-cond --highlight
+$PY scripts/to_lerobot.py --src ~/omx_color_sort_ws/datasets/block_sort_real_v5 ~/omx_color_sort_ws/datasets/block_sort_real_v4 $SEL --color-cond --highlight
+AUG=1 STEPS=80000  DATASET=block_sort_real_v5_color_hl    scripts/train_lerobot.sh
+AUG=1 STEPS=100000 DATASET=block_sort_real_v5_v4_color_hl scripts/train_lerobot.sh
+# SmolVLA용 (원본 영상, 색은 문장으로만)
+$PY scripts/to_lerobot.py --src ~/omx_color_sort_ws/datasets/block_sort_real_v5 ~/omx_color_sort_ws/datasets/block_sort_real_v4 $SEL
+POLICY=smolvla STEPS=60000 BATCH=8 DATASET=block_sort_real_v5_v4 scripts/train_lerobot.sh --policy.scheduler_decay_steps=60000
+```
+- 오래 걸리는 학습은 `setsid nohup <명령> > 로그 2>&1 < /dev/null &`로 (작업 세션이 꺼져도 계속)
+- 끊기면 이어서: `lerobot-train --resume=true --config_path=<실행>/checkpoints/last/pretrained_model/train_config.json --steps=<목표>`
+- 스텝 수: "데이터를 몇 번 반복해서 보나" = 스텝 × 배치 8 ÷ 프레임 수. 색 강조 v4 모델은 약 4.5번(30k)이 최고, 6번(40k)은 떨어짐
+- **자동 멈춤**: `~/omx_color_sort_ws/.venv/bin/python scripts/early_stop_watch.py` — 저장본마다 `eval_holdout.sh`로 채점,
+  최고 점수 뒤 3개 동안 못 넘으면 학습을 끝내고 다음 학습으로 (ISSUES #7)
+- 실행: `policy_run.py --model v5_v4_color_hl_aug@<스텝>` 또는 `--model smolvla_@<스텝>`. SmolVLA는 실행 방식 **덩어리**
+- 말로 실행: policy_run.py 터미널에 "빨간 블럭 넣어줘" + Enter (README "말로 실행")
