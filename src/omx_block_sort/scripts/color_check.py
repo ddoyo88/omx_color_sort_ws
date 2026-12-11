@@ -32,6 +32,8 @@ WS = os.path.expanduser('~/omx_color_sort_ws')
 def find_model(pat):
     dirs = sorted(L.lerobot_dirs(os.path.join(WS, 'models')), key=os.path.getmtime, reverse=True)
     hit = [d for d in dirs if pat in L.display_name(d)]
+    if '@' in pat:                       # @5000이 @50000에도 걸리지 않게 스텝은 정확히 맞춤
+        hit = [d for d in hit if L.display_name(d).endswith('@' + pat.rsplit('@', 1)[1])]
     if not hit:
         sys.exit(f'모델 없음: {pat}\n있는 것: ' + ', '.join(L.display_name(d) for d in dirs))
     return hit[0]

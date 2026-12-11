@@ -63,9 +63,11 @@ def main():
     ap.add_argument('--model', required=True)
     ap.add_argument('--data', default=os.path.join(WS, 'datasets', 'block_sort_real_v4'))
     ap.add_argument('--save', default='', help='바꾼 영상 예시를 저장할 폴더')
+    ap.add_argument('--layout', default=os.path.join(WS, 'config', 'real_layout_block_sort_real_v4.json'),
+                    help='영상→작업대 보정 json (강의장 v5는 config/real_layout_block_sort_real_v5.json)')
     args = ap.parse_args()
     fk = RL.FK()
-    layout = json.load(open(os.path.join(WS, 'config', 'real_layout_block_sort_real_v4.json')))
+    layout = json.load(open(args.layout))
     H, j2 = np.asarray(layout['H'], np.float64), layout.get('j2_offset', 0.0)
     bins = [np.asarray(v) for v in layout['bins'].values()]
     md = find_model(args.model)
