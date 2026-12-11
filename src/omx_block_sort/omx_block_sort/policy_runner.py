@@ -124,6 +124,7 @@ class Runner:
         self.clipped = np.zeros(6, bool)
         self.track_ticks = 0
         self.infer_ms = 0.0
+        self._next = None            # 덩어리 방식: 다음 덩어리를 미리 추론하는 스레드 {'th','t0','chunk'}
         self.msg = ''
         self.stop_reason = ''
         self.hist = deque(maxlen=HISTORY)   # (qpos, cmd or None, running)
@@ -145,6 +146,7 @@ class Runner:
                 self.msg = '시작 자세에서 멀음 — 먼저 "시작 자세로" (h)'
                 return False
             self.ensemble.reset()
+            self._wait_next()
             self.queue, self.t, self.track_ticks = [], 0, 0
             self.cmd = np.asarray(qpos, np.float64).copy()
             self.stop_reason = ''
@@ -198,19 +200,52 @@ class Runner:
             self.hist.append((qpos, self.cmd.copy(), self.state == 'running'))
             return self.cmd.copy()
 
+    def _predict(self, obs, qpos):
+        t0 = time.perf_counter()
+        chunk = self.policy.predict(obs['images'], qpos.astype(np.float32))
+        ms = (time.perf_counter() - t0) * 1000
+        self.infer_ms = 0.9 * self.infer_ms + 0.1 * ms if self.infer_ms else ms
+        return chunk
+
+    def _wait_next(self):
+        if self._next is not None:
+            self._next['th'].join()
+            self._next = None
+
     def _policy_target(self, obs, qpos):
-        need = self.exec_mode == 'ensemble' or not self.queue
-        if need:
-            t0 = time.perf_counter()
-            chunk = self.policy.predict(obs['images'], qpos.astype(np.float32))
-            self.infer_ms = 0.9 * self.infer_ms + 0.1 * (time.perf_counter() - t0) * 1000 if self.infer_ms else \
-                (time.perf_counter() - t0) * 1000
+        if self.exec_mode == 'ensemble':
+            chunk = self._predict(obs, qpos)
             self.last_chunk = chunk
-            if self.exec_mode == 'ensemble':
-                return self.ensemble(chunk)
-            self.queue = list(chunk[:self.exec_steps])
+            return self.ensemble(chunk)
+        # 덩어리 방식: 지금 덩어리가 끝나기 전에 다음 덩어리를 다른 스레드에서 미리 추론
+        #  → 추론이 오래 걸리는 모델(SmolVLA 약 0.5초)도 팔이 멈칫하지 않음.
+        #  다음 덩어리는 추론을 시작한 프레임(t0) 기준 예측이므로, 받은 시점까지 지난 프레임만큼 건너뛰고 씀.
+        nx = self._next
+        if nx is not None and (not nx['th'].is_alive() or not self.queue):
+            nx['th'].join()
+            self._next = None
+            if nx.get('chunk') is not None:
+                skip = min(self.t - nx['t0'], len(nx['chunk']) - 1)
+                self.last_chunk = nx['chunk'][skip:]
+                self.queue = list(self.last_chunk[:self.exec_steps])
+        if not self.queue:                                       # 처음 (또는 미리 받지 못함): 그 자리에서 추론
+            self.last_chunk = self._predict(obs, qpos)
+            self.queue = list(self.last_chunk[:self.exec_steps])
         elif self.last_chunk is not None:
             self.last_chunk = self.last_chunk[1:]
+        lead = int(np.ceil(self.infer_ms / 1000 * S.CTRL_HZ)) + 2   # 추론 시간만큼 앞서 시작
+        if self._next is None and len(self.queue) <= lead:
+            nx = {'t0': self.t, 'chunk': None}
+            o, q = {'images': dict(obs['images'])}, qpos.copy()
+
+            def work(nx=nx, o=o, q=q):
+                try:
+                    nx['chunk'] = self._predict(o, q)
+                except Exception:  # noqa: BLE001 — 다음 프레임에서 그 자리 추론으로 대신함
+                    nx['chunk'] = None
+            nx['th'] = threading.Thread(target=work, daemon=True)
+            self._next = nx
+            nx['th'].start()
         return self.queue.pop(0)
 
 

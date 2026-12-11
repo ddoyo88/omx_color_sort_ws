@@ -11,6 +11,7 @@
 #   강의장 영상은 내 녹화보다 평균 밝기 1.6배, 상자가 약 2 cm 밀려 있었음 (docs/ISSUES.md #3).
 #
 # POLICY=smolvla: 미리 학습된 SmolVLA(lerobot/smolvla_base, 약 4.5억 파라미터)를 이어 학습 (문장 task 입력).
+#   예측 길이는 ACT와 같은 100프레임으로 바꿈 (base는 50).
 #   카메라 이름을 base 모델 것으로 바꿔 넣음: top→camera1, wrist→camera2 (camera3은 빈 영상으로 채워짐).
 #   데이터는 색 원-핫·색 강조 없는 변환본을 권장 (말로만 색을 알려 줘야 VLA 비교가 됨): 예) block_sort_real_v5_v4
 #   처음 실행 때 인터넷 필요 (base 모델·SmolVLM2 토크나이저 내려받음, ~/.cache/huggingface). docs/SMOLVLA.md
@@ -30,7 +31,8 @@ POLICY="${POLICY:-act}"
 OUT="$WS/models/lerobot_${POLICY}_$(date +%m%d_%H%M)_${DATASET}$([ "$AUG" = 1 ] && echo _aug)"
 EXTRA=()
 if [ "$POLICY" = smolvla ]; then
-    EXTRA+=(--policy.path=lerobot/smolvla_base
+    # 예측 길이 100프레임(3.3초) = ACT와 같게 (기본 50은 잡기 전(평균 4.6초)에 끝나서 color_check로 비교가 안 됨)
+    EXTRA+=(--policy.path=lerobot/smolvla_base --policy.chunk_size=100 --policy.n_action_steps=100
             '--rename_map={"observation.images.top": "observation.images.camera1", "observation.images.wrist": "observation.images.camera2"}')
 else
     EXTRA+=(--policy.type="$POLICY")
@@ -58,4 +60,4 @@ exec "$PY/lerobot-train" \
     --num_workers=4 \
     --job_name="${POLICY}_${DATASET}" \
     --output_dir="$OUT" \
-    "${EXTRA[@]}"
+    "${EXTRA[@]}" "$@"
