@@ -52,6 +52,7 @@ COLOR_RGB = {'red': (220, 50, 50), 'yellow': (220, 180, 0), 'blue': (40, 90, 220
 VEL_OPTIONS = [0.3, 0.5, 0.8, 1.0, 1.5, 2.0]
 EXEC_OPTIONS = [('ensemble', 0), ('chunk', 5), ('chunk', 10), ('chunk', 20), ('chunk', 30)]
 LIMIT_OPTIONS = [10, 15, 20, 30, 45, 60, 90]
+GRIP_OPTIONS = [True, False]      # 그리퍼 미리 벌림 / 모델대로
 STALE_SEC = 0.3
 
 DARK, GRAY = (40, 40, 40), (120, 120, 120)
@@ -211,6 +212,7 @@ class Session:
         self.runner, self.log = None, None
         self.vel_i = VEL_OPTIONS.index(args.max_vel) if args.max_vel in VEL_OPTIONS else 3
         self.exec_i, self.limit_i = 0, None
+        self.grip_i = 1 if args.no_grip_open else 0      # 0: 그리퍼 미리 벌림, 1: 모델대로
         self.record = args.record
         self.auto = False
         self.auto_left = 0
@@ -318,6 +320,7 @@ class Session:
         if self.runner:
             mode, n = EXEC_OPTIONS[self.exec_i]
             self.runner.max_vel, self.runner.exec_mode, self.runner.exec_steps = VEL_OPTIONS[self.vel_i], mode, n
+            self.runner.set_grip_open(GRIP_OPTIONS[self.grip_i] and self.io.name == 'real')
 
     @property
     def busy(self):
@@ -716,7 +719,8 @@ class App:
         rows = [('최대 속도', f'{VEL_OPTIONS[ses.vel_i]:g} rad/s', 'vel_i', VEL_OPTIONS),
                 ('실행 방식', '시간 앙상블 (매 프레임)' if mode == 'ensemble' else f'덩어리 {n}프레임씩',
                  'exec_i', EXEC_OPTIONS),
-                ('제한 시간', f'{ses.limit}초', 'limit_i', LIMIT_OPTIONS)]
+                ('제한 시간', f'{ses.limit}초', 'limit_i', LIMIT_OPTIONS),
+                ('그리퍼', '미리 벌림' if GRIP_OPTIONS[ses.grip_i] else '모델대로', 'grip_i', GRIP_OPTIONS)]
         for lab, val, attr, opts in rows:
             s.text(lab, x, y + 12, 13, DARK, anchor='lm')
             en = r.state != 'running'
@@ -802,6 +806,8 @@ def main():
     ap.add_argument('--model', default='', help='처음 불러올 모델 (이름 일부, 예: @20000)')
     ap.add_argument('--seed', type=int, default=100000, help='시뮬 배치 seed (학습 seed와 겹치지 않게)')
     ap.add_argument('--auto-n', type=int, default=20, help='시뮬 자동 반복 횟수')
+    ap.add_argument('--no-grip-open', action='store_true',
+                    help='그리퍼 미리 벌림 끔 (기본: 실제 로봇은 시작 자세에서 벌린 채로 가서 모델이 닫을 때 닫음)')
     ap.add_argument('--no-voice', action='store_true', help='말하기(v, 마이크 음성 인식) 끔')
     ap.add_argument('--mic', default='default', help='녹음 장치 (arecord -L), 예: plughw:1,7')
     ap.add_argument('--stt-model', default='small', help='faster-whisper 모델 (tiny·base·small·medium)')

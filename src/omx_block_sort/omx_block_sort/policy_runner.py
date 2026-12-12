@@ -93,11 +93,21 @@ def trained_on_real(meta):
     return False
 
 
+GRIP_OPEN = 0.45          # 미리 벌림 값 (모델이 블럭 앞에서 벌리는 값 0.4–0.5의 가운데)
+GRIP_MODEL_OPEN = 0.25    # 모델 명령이 이보다 크면 "벌림"
+GRIP_MODEL_CLOSE = 0.1    # 벌림 뒤 이보다 작아지면 "잡기"
+
+
 class Runner:
     """state: idle(아무것도 안 보냄) | homing(시작 자세로) | running(정책 실행)."""
 
-    def __init__(self, model_dir, max_vel=1.0, exec_mode='ensemble', exec_steps=10):
+    def __init__(self, model_dir, max_vel=1.0, exec_mode='ensemble', exec_steps=10, grip_open=False):
         self.model_dir = model_dir
+        # 그리퍼 미리 벌림: 시작 자세에서 벌린 채로 가서, 모델이 (벌렸다가) 닫으라고 할 때 처음 닫음.
+        # 블럭 앞에서 늦게 벌리다 블럭을 치는 것을 막음 (12-12 강의장, ISSUES #14)
+        self.grip_open = grip_open
+        self.grasped = False
+        self._model_opened = False
         self.name = L.display_name(model_dir)
         self.policy = load_policy(model_dir)
         st = self.policy.stats
@@ -110,6 +120,7 @@ class Runner:
         self.lo = st['action_min'] - RANGE_MARGIN if 'action_min' in st else None
         self.hi = st['action_max'] + RANGE_MARGIN if 'action_max' in st else None
         self.start_pose = np.asarray(st.get('start_qpos', S.HOME_Q), np.float64)
+        self._data_start_grip = float(self.start_pose[5])
         self.mode = train_mode(self.policy.meta)
         self.real_data = trained_on_real(self.policy.meta)
         self.chunk = self.policy.cfg['chunk']
@@ -130,6 +141,12 @@ class Runner:
         self.hist = deque(maxlen=HISTORY)   # (qpos, cmd or None, running)
 
     # ── 상태 전환 (UI·키에서 호출) ──
+    def set_grip_open(self, on):
+        """그리퍼 미리 벌림 켜기/끄기 — 시작 자세의 그리퍼 값도 같이 바꿈."""
+        with self.lock:
+            self.grip_open = bool(on)
+            self.start_pose[5] = GRIP_OPEN if self.grip_open else self._data_start_grip
+
     def near_start(self, qpos):
         return float(np.abs(np.asarray(qpos)[:5] - self.start_pose[:5]).max()) < START_TOL
 
@@ -148,6 +165,7 @@ class Runner:
             self.ensemble.reset()
             self._wait_next()
             self.queue, self.t, self.track_ticks = [], 0, 0
+            self.grasped, self._model_opened = False, False
             self.cmd = np.asarray(qpos, np.float64).copy()
             self.stop_reason = ''
             self.state, self.msg = 'running', '정책 실행 중'
@@ -180,6 +198,8 @@ class Runner:
             else:
                 target, vel = self._policy_target(obs, qpos), self.max_vel
                 self.t += 1
+                if self.grip_open and not self.grasped:
+                    target = self._hold_open(target)
             if self.lo is not None:
                 clipped = np.clip(target, self.lo, self.hi)
                 self.clipped = np.abs(clipped - target) > 1e-6
@@ -199,6 +219,19 @@ class Runner:
                 return None
             self.hist.append((qpos, self.cmd.copy(), self.state == 'running'))
             return self.cmd.copy()
+
+    def _hold_open(self, target):
+        """잡기 전까지 그리퍼를 벌려 둠. 모델 명령이 벌림(>0.25)을 한 번 지난 뒤 닫힘(<0.1)으로 오면 잡기로 보고 그때부터 모델 그대로."""
+        g = float(target[5])
+        if g > GRIP_MODEL_OPEN:
+            self._model_opened = True
+        if self._model_opened and g < GRIP_MODEL_CLOSE:
+            self.grasped = True
+            self.msg = '잡기 — 그리퍼 닫음'
+            return target
+        target = np.array(target, np.float64)
+        target[5] = max(g, GRIP_OPEN)
+        return target
 
     def _predict(self, obs, qpos):
         t0 = time.perf_counter()
