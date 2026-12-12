@@ -64,6 +64,7 @@ scripts/
   replay_episode.py  HDF5 → mp4
   make_box_net.py    상자 전개도 PDF 생성 (scene.py 치수 사용)
 docs/
+  STRUCTURE.md              워크스페이스 구성: 데이터·모델·녹화·코드가 어디에 있고 최종 시연이 무엇으로 도는지
   ISSUES.md                 문제·해결 기록 (강의장 시험: 색 입력 무시, 환경 차이 등)
   DATA_COLLECTION.md        실물 데이터 모으기 (배치 모드 포함)
   TRAIN_AND_RUN.md          학습 → 실물 실행 명령어
