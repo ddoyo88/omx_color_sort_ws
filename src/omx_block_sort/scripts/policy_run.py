@@ -324,6 +324,7 @@ class Session:
             mode, n = EXEC_OPTIONS[self.exec_i]
             self.runner.max_vel, self.runner.exec_mode, self.runner.exec_steps = VEL_OPTIONS[self.vel_i], mode, n
             self.runner.set_grip_open(GRIP_OPTIONS[self.grip_i] and self.io.name == 'real')
+            self.runner.max_acc = self.args.max_acc
 
     @property
     def busy(self):
@@ -802,6 +803,7 @@ def main():
     ap.add_argument('--cmd-topic', default='auto', help='auto: 팔로워가 /follower/joint_trajectory를 받으면 그쪽')
     ap.add_argument('--follower-topic', default='/joint_states')
     ap.add_argument('--max-vel', type=float, default=1.0, help='명령 최대 속도 rad/s')
+    ap.add_argument('--max-acc', type=float, default=6.0, help='팔 관절 가속도 제한 rad/s² (0이면 끔, 출발·정지 부드럽게)')
     ap.add_argument('--limit', type=float, default=None, help='제한 시간 s (기본: 블럭 1개 20, 4개 60)')
     ap.add_argument('--record', action='store_true', help='실행 녹화 켜고 시작')
     ap.add_argument('--start', choices=('home', 'data'), default='data',

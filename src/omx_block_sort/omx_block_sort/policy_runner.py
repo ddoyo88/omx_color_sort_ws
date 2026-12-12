@@ -27,6 +27,7 @@ TRACK_ERR = 0.4
 TRACK_ERR_SEC = 1.0
 START_TOL = 0.25
 HOME_VEL = 0.5           # 시작 자세로 갈 때 속도 (rad/s)
+MAX_ACC = 6.0            # 팔 관절 가속도 제한 rad/s² (0이면 끔). 출발·정지를 부드럽게 — 1.0 rad/s까지 약 0.17초 (ISSUES #17)
 HISTORY = 6 * S.CTRL_HZ  # 그래프용 기록 (6초)
 
 
@@ -187,6 +188,7 @@ class Runner:
             self.grasped, self._model_opened, self.released = False, False, False
             self._g_min, self._near_ticks = 1.0, 0
             self.cmd = np.asarray(qpos, np.float64).copy()
+            self.vel = np.zeros(6)
             self.stop_reason = ''
             self.state, self.msg = 'running', '정책 실행 중'
             return True
@@ -194,12 +196,14 @@ class Runner:
     def go_start_pose(self, qpos):
         with self.lock:
             self.cmd = np.asarray(qpos, np.float64).copy()
+            self.vel = np.zeros(6)
             self.state, self.msg = 'homing', '시작 자세로 이동 중'
 
     def stop(self, reason='정지'):
         with self.lock:
             was = self.state
             self.state = 'idle'
+            self.vel = np.zeros(6)
             if was == 'running':
                 self.stop_reason = reason
             self.msg = reason
@@ -224,8 +228,7 @@ class Runner:
                 clipped = np.clip(target, self.lo, self.hi)
                 self.clipped = np.abs(clipped - target) > 1e-6
                 target = clipped
-            step = vel / S.CTRL_HZ
-            self.cmd = self.cmd + np.clip(target - self.cmd, -step, step)
+            self.cmd = self._smooth_step(target, vel)
 
             if self.state == 'homing' and np.abs(self.cmd - self.start_pose).max() < 1e-3 \
                     and np.abs(qpos[:5] - self.start_pose[:5]).max() < 0.05:
@@ -239,6 +242,23 @@ class Runner:
                 return None
             self.hist.append((qpos, self.cmd.copy(), self.state == 'running'))
             return self.cmd.copy()
+
+    def _smooth_step(self, target, vel):
+        """속도 제한 + (팔 관절 1–5만) 가속도 제한. 목표에 닿을 때 멈출 수 있게 남은 거리로 속도를 줄임 (√(2·a·거리)).
+        그리퍼는 잡기 타이밍이 늦어지지 않게 속도 제한만."""
+        dt = 1.0 / S.CTRL_HZ
+        err = target - self.cmd
+        v_des = np.clip(err / dt, -vel, vel)
+        acc = getattr(self, 'max_acc', MAX_ACC)
+        if acc > 0:
+            v = getattr(self, 'vel', None)
+            v = np.zeros(6) if v is None else v
+            arm = slice(0, 5)
+            v_brake = np.sqrt(2 * acc * np.abs(err[arm]))
+            v_des[arm] = np.clip(v_des[arm], -v_brake, v_brake)
+            v_des[arm] = v[arm] + np.clip(v_des[arm] - v[arm], -acc * dt, acc * dt)
+        self.vel = v_des
+        return self.cmd + v_des * dt
 
     def _hold_open(self, target):
         """잡기 전까지 그리퍼를 벌려 둠. 모델 명령이 벌림(>0.25)을 한 번 지난 뒤 닫힘(<0.1)으로 오면 잡기로 보고 그때부터 모델 그대로."""
