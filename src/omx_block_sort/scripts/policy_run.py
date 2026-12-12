@@ -233,6 +233,8 @@ class Session:
             io.on_command = self.say
         if args.model:
             pick = [m for m in self.models if args.model in P.L.display_name(m)]
+            if not pick:      # 이름이 안 맞으면 목록 첫 모델이 조용히 뜨던 문제 (12-12)
+                print(f'[policy_run] --model "{args.model}"과 맞는 모델 없음 → 목록 첫 모델로 시작', flush=True)
             self.models = pick + [m for m in self.models if m not in pick]
         if self.models:
             self.load(self.models[0])

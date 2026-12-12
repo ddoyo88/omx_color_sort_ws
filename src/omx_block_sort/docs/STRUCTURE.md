@@ -124,7 +124,7 @@ ros2 launch src/omx_block_sort/launch/follower.launch.py \
   port_name:=/dev/serial/by-id/usb-ROBOTIS_OpenRB-150_FDC73ADC50323952582E3120FF061B2A-if00
 # 터미널 2 — 실행 화면
 ws_me && cd src/omx_block_sort && source scripts/ros_env.sh
-~/omx_color_sort_ws/.venv/bin/python scripts/policy_run.py --model final_act@30000 --record
+~/omx_color_sort_ws/.venv/bin/python scripts/policy_run.py --model final_act_v5_v4_color_hl_aug@30000 --record
 #   SmolVLA: --model vla_smolvla_v5_v4@30000 --exec chunk30
 # h 시작 자세 → v 누르고 "빨간색 옮겨줘" → 끝나면 y / f
 ```
