@@ -478,6 +478,7 @@ teleop 루프: 물리+녹화 렌더 약 17 ms + UI 약 16 ms (UI는 15 Hz로 갱
   → SmolVLA: 학습 장면에서는 문장대로 75%, 처음 보는 장면에서는 무작위 수준 (ISSUES #12) → **시연은 ACT + 말하기**, SmolVLA는 비교 결과로
   → 발표용 정리 [docs/PPT_RESULTS.md](docs/PPT_RESULTS.md), 내일 시험 목록 [docs/LAB_TEST_1212.md](docs/LAB_TEST_1212.md)
   → 발표 자료: 팀 발표에 VLA·문제점·최종 구성 4장, 개인 발표 16장(개요 → 문제·개선 → VLA 비교 → 최종 구성) 따로 만듦 (저장소 밖)
+- 2026-12-12: 최종 ACT·SmolVLA에 안 쓴 데이터(v3, 시험 세트, 예전 변환 6개, 17 GB)를 `~/logan_Study/omx_datasets_archive/`로 옮김 — 시험 세트 채점(`eval_holdout.sh`)은 거기서 다시 가져와야 함
 - 2026-12-12: SmolVLA 55k까지 점수 22–25 · 색 따라감 0%로 그대로 → **56k에서 학습 그만둠** (최고 20k 34.5점, ACT 91.5점)
 
 ## 다음 할 일
