@@ -212,7 +212,7 @@ class Session:
         self.runner, self.log = None, None
         self.vel_i = VEL_OPTIONS.index(args.max_vel) if args.max_vel in VEL_OPTIONS else 3
         self.exec_i, self.limit_i = 0, None
-        self.grip_i = 1 if args.no_grip_open else 0      # 0: 그리퍼 미리 벌림, 1: 모델대로
+        self.grip_i = 0 if args.grip_open else 1         # 0: 그리퍼 미리 벌림, 1: 모델대로 (기본, ISSUES #14)
         self.record = args.record
         self.auto = False
         self.auto_left = 0
@@ -806,8 +806,8 @@ def main():
     ap.add_argument('--model', default='', help='처음 불러올 모델 (이름 일부, 예: @20000)')
     ap.add_argument('--seed', type=int, default=100000, help='시뮬 배치 seed (학습 seed와 겹치지 않게)')
     ap.add_argument('--auto-n', type=int, default=20, help='시뮬 자동 반복 횟수')
-    ap.add_argument('--no-grip-open', action='store_true',
-                    help='그리퍼 미리 벌림 끔 (기본: 실제 로봇은 시작 자세에서 벌린 채로 가서 모델이 닫을 때 닫음)')
+    ap.add_argument('--grip-open', action='store_true',
+                    help='그리퍼 미리 벌림 (실제 로봇: 시작 자세에서 벌린 채로 가서 모델이 닫을 때 닫음). 기본은 모델대로 — 상자에서 안 놓은 적 있음 (ISSUES #14)')
     ap.add_argument('--no-voice', action='store_true', help='말하기(v, 마이크 음성 인식) 끔')
     ap.add_argument('--mic', default='default', help='녹음 장치 (arecord -L), 예: plughw:1,7')
     ap.add_argument('--stt-model', default='small', help='faster-whisper 모델 (tiny·base·small·medium)')
