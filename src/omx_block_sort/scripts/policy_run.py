@@ -213,7 +213,7 @@ class Session:
         self.runner, self.log = None, None
         self.vel_i = VEL_OPTIONS.index(args.max_vel) if args.max_vel in VEL_OPTIONS else 3
         self.exec_i, self.limit_i = EXEC_NAMES.index(args.exec), None
-        self.grip_i = 0 if args.grip_open else 1         # 0: 그리퍼 미리 벌림, 1: 모델대로 (기본, ISSUES #14)
+        self.grip_i = 1 if args.no_grip_open else 0      # 0: 미리 벌림 + 확실히 놓기 (기본, ISSUES #16), 1: 모델대로
         self.record = args.record
         self.auto = False
         self.auto_left = 0
@@ -723,7 +723,7 @@ class App:
                 ('실행 방식', '시간 앙상블 (매 프레임)' if mode == 'ensemble' else f'덩어리 {n}프레임씩',
                  'exec_i', EXEC_OPTIONS),
                 ('제한 시간', f'{ses.limit}초', 'limit_i', LIMIT_OPTIONS),
-                ('그리퍼', '미리 벌림' if GRIP_OPTIONS[ses.grip_i] else '모델대로', 'grip_i', GRIP_OPTIONS)]
+                ('그리퍼', '보조 (벌림·놓기)' if GRIP_OPTIONS[ses.grip_i] else '모델대로', 'grip_i', GRIP_OPTIONS)]
         for lab, val, attr, opts in rows:
             s.text(lab, x, y + 12, 13, DARK, anchor='lm')
             en = r.state != 'running'
@@ -811,8 +811,9 @@ def main():
     ap.add_argument('--auto-n', type=int, default=20, help='시뮬 자동 반복 횟수')
     ap.add_argument('--exec', choices=EXEC_NAMES, default='ensemble',
                     help='처음 실행 방식 (SmolVLA는 chunk30 권장, 추론 약 0.46초)')
-    ap.add_argument('--grip-open', action='store_true',
-                    help='그리퍼 미리 벌림 (실제 로봇: 시작 자세에서 벌린 채로 가서 모델이 닫을 때 닫음). 기본은 모델대로 — 상자에서 안 놓은 적 있음 (ISSUES #14)')
+    ap.add_argument('--no-grip-open', action='store_true',
+                    help='그리퍼 보조 끔 (기본: 실제 로봇은 벌린 채 출발 → 모델이 닫을 때 잡기 → 대상 색 상자 자세 근처에서 확실히 벌림, '
+                         'config/release_poses_lab.json, ISSUES #16)')
     ap.add_argument('--no-voice', action='store_true', help='말하기(v, 마이크 음성 인식) 끔')
     ap.add_argument('--mic', default='default', help='녹음 장치 (arecord -L), 예: plughw:1,7')
     ap.add_argument('--stt-model', default='small', help='faster-whisper 모델 (tiny·base·small·medium)')

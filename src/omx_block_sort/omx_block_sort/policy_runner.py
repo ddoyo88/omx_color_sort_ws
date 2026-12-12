@@ -9,6 +9,7 @@
   - 시작 조건: 팔이 시작 자세(시연 첫 프레임 평균) 근처일 때만 실행 — 학습 분포 밖에서 시작하지 않게
 """
 import csv
+import json
 import os
 import threading
 import time
@@ -96,6 +97,21 @@ def trained_on_real(meta):
 GRIP_OPEN = 0.45          # 미리 벌림 값 (모델이 블럭 앞에서 벌리는 값 0.4–0.5의 가운데)
 GRIP_MODEL_OPEN = 0.25    # 모델 명령이 이보다 크면 "벌림"
 GRIP_MODEL_CLOSE = 0.1    # 벌림 뒤 이보다 작아지면 "잡기"
+# 확실히 놓기: 쥔 채로 대상 색 상자에 놓던 자세(관절1–4) 근처에 오면 그리퍼를 벌림 (ISSUES #16)
+RELEASE_POSES = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))),
+                             'config', 'release_poses_lab.json')
+RELEASE_TOL = np.array([0.15, 0.30, 0.35, 0.30])   # 관절1–4 허용 차이 rad (관절1이 상자 4개를 가름)
+RELEASE_RISE = 0.08       # 잡은 뒤 최저값보다 모델 그리퍼 명령이 이만큼 오르면 "놓으려 함"
+RELEASE_DWELL = 15        # 또는 상자 자세 근처에 0.5초 머물면 놓음
+
+
+def load_release_poses(path=RELEASE_POSES):
+    try:
+        with open(path) as f:
+            d = json.load(f)
+        return {c: np.asarray(v[:4], np.float64) for c, v in d.items() if not c.startswith('_')}
+    except (OSError, ValueError):
+        return {}
 
 
 class Runner:
@@ -108,6 +124,9 @@ class Runner:
         self.grip_open = grip_open
         self.grasped = False
         self._model_opened = False
+        self.released = False
+        self.release_poses = load_release_poses()
+        self._g_min, self._near_ticks = 1.0, 0
         self.name = L.display_name(model_dir)
         self.policy = load_policy(model_dir)
         st = self.policy.stats
@@ -165,7 +184,8 @@ class Runner:
             self.ensemble.reset()
             self._wait_next()
             self.queue, self.t, self.track_ticks = [], 0, 0
-            self.grasped, self._model_opened = False, False
+            self.grasped, self._model_opened, self.released = False, False, False
+            self._g_min, self._near_ticks = 1.0, 0
             self.cmd = np.asarray(qpos, np.float64).copy()
             self.stop_reason = ''
             self.state, self.msg = 'running', '정책 실행 중'
@@ -198,8 +218,8 @@ class Runner:
             else:
                 target, vel = self._policy_target(obs, qpos), self.max_vel
                 self.t += 1
-                if self.grip_open and not self.grasped:
-                    target = self._hold_open(target)
+                if self.grip_open:
+                    target = self._hold_open(target) if not self.grasped else self._release_assist(target, qpos)
             if self.lo is not None:
                 clipped = np.clip(target, self.lo, self.hi)
                 self.clipped = np.abs(clipped - target) > 1e-6
@@ -231,6 +251,23 @@ class Runner:
             return target
         target = np.array(target, np.float64)
         target[5] = max(g, GRIP_OPEN)
+        return target
+
+    def _release_assist(self, target, qpos):
+        """잡은 뒤: 대상 색 상자에 놓던 자세 근처에서 모델이 놓으려 하거나(명령이 오름) 0.5초 머물면 그리퍼를 벌리고 끝까지 벌려 둠.
+        모델 놓기 신호가 약해(+0.01–0.02) 블럭을 쥔 채 돌아오던 문제 (#14·#15)."""
+        g = float(target[5])
+        if not self.released:
+            self._g_min = min(self._g_min, g)
+            pose = self.release_poses.get(getattr(self.policy, 'target', None))
+            near = pose is not None and bool(np.all(np.abs(np.asarray(qpos)[:4] - pose) <= RELEASE_TOL))
+            self._near_ticks = self._near_ticks + 1 if near else 0
+            if near and (g > self._g_min + RELEASE_RISE or self._near_ticks >= RELEASE_DWELL):
+                self.released = True
+                self.msg = '상자 위 — 그리퍼 벌림 (확실히 놓기)'
+        if self.released:
+            target = np.array(target, np.float64)
+            target[5] = max(g, GRIP_OPEN)
         return target
 
     def _predict(self, obs, qpos):
