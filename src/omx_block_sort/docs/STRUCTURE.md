@@ -3,13 +3,28 @@
 어디에 무엇이 있고, 최종 시연이 어떤 데이터·모델·코드로 돌아가는지 한 장으로 정리.
 git에 올라가는 것은 **코드와 문서뿐**. 데이터·모델·녹화·영상은 용량이 커서 이 노트북에만 있음 (`.gitignore`).
 
+## 이름 규칙 (12-12 바꿈)
+최종 데이터·모델은 이름만 보고 알 수 있게 바꿈. 코드가 이름에서 보는 규칙 두 가지는 지킴:
+**모델 폴더는 `lerobot_`로 시작** (목록에 뜨는 조건), **색 강조 데이터는 `_hl`로 끝남** (실행 때 색 강조를 켜는 조건 — 지우면 색 강조 없이 돌아서 실패).
+
+| 예전 이름 | 새 이름 |
+|---|---|
+| `datasets/lerobot/block_sort_real_v5_v4_color_hl` | `datasets/lerobot/final_act_v5_v4_color_hl` |
+| `datasets/lerobot/block_sort_real_v5_v4` | `datasets/lerobot/vla_v5_v4` |
+| `models/lerobot_act_1211_1300_block_sort_real_v5_v4_color_hl_aug` | `models/lerobot_final_act_v5_v4_color_hl_aug` |
+| `models/lerobot_smolvla_1211_1525_block_sort_real_v5_v4` | `models/lerobot_vla_smolvla_v5_v4` |
+| `rollouts/` 아래 두 폴더 | 모델 이름에 맞춰 같이 바꿈 |
+
+모델 안 `train_config.json`(모든 저장본)의 데이터 경로·출력 경로도 새 이름으로 고침 → 이어 학습·다시 채점도 그대로 됨.
+ISSUES.md·진행 기록에 남은 예전 이름은 그때 기록이라 그대로 둠. `--model v5_v4_color_hl_aug@30000`(예전 명령)도 새 이름에 포함돼 그대로 됨.
+
 ## 한눈에
 
 ```
 녹화 (리더 시연, HDF5)                 변환 (to_lerobot.py)                   학습 (train_lerobot.sh)                    실행 (policy_run.py)
-datasets/block_sort_real_v5 ─┐   ┌→ lerobot/block_sort_real_v5_v4_color_hl ─→ ACT  v5+v4 @30000  (최종 시연) ─┐
+datasets/block_sort_real_v5 ─┐   ┌→ lerobot/final_act_v5_v4_color_hl ─→ ACT  v5+v4 @30000  (최종 시연) ─┐
 datasets/block_sort_real_v4 ─┴───┤                                                                          ├→ 실제 OMX-F + 말하기(v)
-                                 └→ lerobot/block_sort_real_v5_v4 ──────────→ SmolVLA v5+v4 @30000 (비교) ──┘   → rollouts/ (실행 녹화)
+                                 └→ lerobot/vla_v5_v4 ──────────→ SmolVLA v5+v4 @30000 (비교) ──┘   → rollouts/ (실행 녹화)
 ```
 
 ## 1. 데이터 — `~/omx_color_sort_ws/datasets/` (git 제외)
@@ -18,8 +33,8 @@ datasets/block_sort_real_v4 ─┴───┤                                  
 |---|---|---|---|
 | `block_sort_real_v4/` | 18 GB | 내 노트북 환경 리더 시연 160개 (159개 사용) | 최종 ACT·SmolVLA의 원본 |
 | `block_sort_real_v5/` | 19 GB | 강의장 리더 시연 145개 (배치 모드 0027–0144 중 111개 사용) | 최종 ACT·SmolVLA의 원본 |
-| `lerobot/block_sort_real_v5_v4_color_hl/` | 1.7 GB | v5+v4 270개, 색 입력 4칸 + **색 강조** 영상 | **최종 ACT** 학습 |
-| `lerobot/block_sort_real_v5_v4/` | 1.7 GB | v5+v4 270개, 원본 영상 + 관절 6개 (색은 문장으로) | **SmolVLA** 학습 |
+| `lerobot/final_act_v5_v4_color_hl/` | 1.7 GB | v5+v4 270개, 색 입력 4칸 + **색 강조** 영상 | **최종 ACT** 학습 |
+| `lerobot/vla_v5_v4/` | 1.7 GB | v5+v4 270개, 원본 영상 + 관절 6개 (색은 문장으로) | **SmolVLA** 학습 |
 
 에피소드 HDF5 하나 = 블럭 1개 옮기기: 상단·손목 영상(320×240, 30 fps) + 관절 6개 + 리더 명령 6개 + 대상 색 (형식: README "데이터 형식").
 
@@ -31,8 +46,8 @@ datasets/block_sort_real_v4 ─┴───┤                                  
 
 | 모델 폴더 | 데이터 | 쓰는 저장본 | 시험 세트 점수* | 상태 |
 |---|---|---|---|---|
-| `lerobot_act_1211_1300_block_sort_real_v5_v4_color_hl_aug` | v5+v4 색 강조 | **@30000** | **91.5** (94% / 89%) | **최종 시연 모델** |
-| `lerobot_smolvla_1211_1525_block_sort_real_v5_v4` | v5+v4 원본 + 문장 | @30000 | 27.5 (50% / 5%) | VLA 비교용, 55k에서 그만둠 |
+| `lerobot_final_act_v5_v4_color_hl_aug` | v5+v4 색 강조 | **@30000** | **91.5** (94% / 89%) | **최종 시연 모델** |
+| `lerobot_vla_smolvla_v5_v4` | v5+v4 원본 + 문장 | @30000 | 27.5 (50% / 5%) | VLA 비교용, 55k에서 그만둠 |
 | `lerobot_act_1208_2202_block_sort_real_v4_color_hl_aug` | v4 색 강조 | @30000 | 91.5 | 예비 (v5 전 강의장 모델) |
 | `lerobot_act_1211_1104_block_sort_real_v5_color_hl_aug` | v5만 | @25000 | 83 | 비교용 |
 | `lerobot_act_1209_2142_…v4_v3_color_hl_aug` | v4+v3 | — | v4와 같음 | 실험 (안 씀) |
@@ -47,8 +62,8 @@ datasets/block_sort_real_v4 ─┴───┤                                  
 
 | 위치 | 내용 |
 |---|---|
-| `rollouts/lerobot_act_1211_1300_…v5_v4_color_hl_aug@30000/real/` | 12-12 강의장 ACT 실물 실행 녹화 (HDF5, 실행 중 영상·관절·명령) |
-| `rollouts/lerobot_smolvla_1211_1525_…@30000/real/` | 12-12 SmolVLA 실물 실행 녹화 |
+| `rollouts/lerobot_final_act_v5_v4_color_hl_aug@30000/real/` | 12-12 강의장 ACT 실물 실행 녹화 (HDF5, 실행 중 영상·관절·명령) |
+| `rollouts/lerobot_vla_smolvla_v5_v4@30000/real/` | 12-12 SmolVLA 실물 실행 녹화 |
 | `report/videos_1212/` | 성공 8번 mp4 (상단 · 모델 입력 · 손목 3칸), `demo_4colors.mp4` (4색 이어 붙임) |
 | `report/` | 발표 파일 백업 |
 | 바탕화면 `OMX_개인발표_김성용.pptx` | 개인 발표 16장 (빌드 스크립트는 저장소 밖) |
@@ -109,7 +124,7 @@ ros2 launch src/omx_block_sort/launch/follower.launch.py \
   port_name:=/dev/serial/by-id/usb-ROBOTIS_OpenRB-150_FDC73ADC50323952582E3120FF061B2A-if00
 # 터미널 2 — 실행 화면
 ws_me && cd src/omx_block_sort && source scripts/ros_env.sh
-~/omx_color_sort_ws/.venv/bin/python scripts/policy_run.py --model v5_v4_color_hl_aug@30000 --record
-#   SmolVLA: --model smolvla_1211_1525_block_sort_real_v5_v4@30000 --exec chunk30
+~/omx_color_sort_ws/.venv/bin/python scripts/policy_run.py --model final_act@30000 --record
+#   SmolVLA: --model vla_smolvla_v5_v4@30000 --exec chunk30
 # h 시작 자세 → v 누르고 "빨간색 옮겨줘" → 끝나면 y / f
 ```

@@ -15,7 +15,7 @@ ros2 launch ~/omx_color_sort_ws/src/omx_block_sort/launch/follower.launch.py por
 #   포트: ls /dev/ttyACM*  ·  "팔로워 신호 없음"이면 끝에 telemetry:=false
 # 터미널 2 — 실행 화면
 ws_me && cd src/omx_block_sort && source scripts/ros_env.sh
-~/omx_color_sort_ws/.venv/bin/python scripts/policy_run.py --model v5_v4_color_hl_aug@30000 --record
+~/omx_color_sort_ws/.venv/bin/python scripts/policy_run.py --model final_act@30000 --record
 ```
 - [ ] 화면 위 모델 이름 `…v5_v4_color_hl_aug@30000`
 - [ ] 관절 값이 움직이고, 상단·손목 카메라 영상이 보임
@@ -53,7 +53,7 @@ ws_me && cd src/omx_block_sort && source scripts/ros_env.sh
 `[` `]`로 모델 바꿔 같은 배치에서 색마다 2–3번:
 - [ ] v4_color_hl_aug@30000 (내 녹화만, 시험 점수 같음)
 - [ ] v5_v4_color_hl_aug@10000 (시험 점수 같음)
-- [ ] SmolVLA 마지막 저장본 (`[` `]`에서 `lerobot_smolvla_…@55000`) — 실행 방식 **덩어리** 30으로. 배운 배치(4개, 녹화 때 자리)에서는 75% 정도 기대, 새 배치에서는 기대 낮음
+- [ ] SmolVLA 마지막 저장본 (`[` `]`에서 `lerobot_vla_smolvla_v5_v4@55000`) — 실행 방식 **덩어리** 30으로. 배운 배치(4개, 녹화 때 자리)에서는 75% 정도 기대, 새 배치에서는 기대 낮음
 
 ## 6. 문제가 생기면
 | 증상 | 할 일 |
