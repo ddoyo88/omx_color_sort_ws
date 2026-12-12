@@ -52,6 +52,7 @@ COLOR_RGB = {'red': (220, 50, 50), 'yellow': (220, 180, 0), 'blue': (40, 90, 220
 VEL_OPTIONS = [0.3, 0.5, 0.8, 1.0, 1.5, 2.0]
 EXEC_OPTIONS = [('ensemble', 0), ('chunk', 5), ('chunk', 10), ('chunk', 20), ('chunk', 30)]
 LIMIT_OPTIONS = [10, 15, 20, 30, 45, 60, 90]
+EXEC_NAMES = ['ensemble', 'chunk5', 'chunk10', 'chunk20', 'chunk30']   # --exec 이름 (EXEC_OPTIONS 순서)
 GRIP_OPTIONS = [True, False]      # 그리퍼 미리 벌림 / 모델대로
 STALE_SEC = 0.3
 
@@ -211,7 +212,7 @@ class Session:
         self.models = P.model_dirs(MODEL_ROOT)
         self.runner, self.log = None, None
         self.vel_i = VEL_OPTIONS.index(args.max_vel) if args.max_vel in VEL_OPTIONS else 3
-        self.exec_i, self.limit_i = 0, None
+        self.exec_i, self.limit_i = EXEC_NAMES.index(args.exec), None
         self.grip_i = 0 if args.grip_open else 1         # 0: 그리퍼 미리 벌림, 1: 모델대로 (기본, ISSUES #14)
         self.record = args.record
         self.auto = False
@@ -806,6 +807,8 @@ def main():
     ap.add_argument('--model', default='', help='처음 불러올 모델 (이름 일부, 예: @20000)')
     ap.add_argument('--seed', type=int, default=100000, help='시뮬 배치 seed (학습 seed와 겹치지 않게)')
     ap.add_argument('--auto-n', type=int, default=20, help='시뮬 자동 반복 횟수')
+    ap.add_argument('--exec', choices=EXEC_NAMES, default='ensemble',
+                    help='처음 실행 방식 (SmolVLA는 chunk30 권장, 추론 약 0.46초)')
     ap.add_argument('--grip-open', action='store_true',
                     help='그리퍼 미리 벌림 (실제 로봇: 시작 자세에서 벌린 채로 가서 모델이 닫을 때 닫음). 기본은 모델대로 — 상자에서 안 놓은 적 있음 (ISSUES #14)')
     ap.add_argument('--no-voice', action='store_true', help='말하기(v, 마이크 음성 인식) 끔')
