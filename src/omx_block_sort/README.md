@@ -25,6 +25,7 @@ MuJoCo 시뮬레이션에서 작업 배치·카메라·데이터 형식을 검�
 ## 파일
 ```
 omx_block_sort/
+  paths.py    작업 폴더(WS) 위치: 코드 위치에서 찾음 (<WS>/src/omx_block_sort/…), 환경 변수 OMX_BLOCK_SORT_WS로 바꿀 수 있음
   scene.py    씬 생성 (블럭·상자·카메라·치수 파라미터)
   ik.py       grasp site 수치 IK (위에서 수직 집기 + 손목 yaw)
   env.py      BlockSortEnv: reset/step/observe/success
@@ -481,6 +482,7 @@ teleop 루프: 물리+녹화 렌더 약 17 ms + UI 약 16 ms (UI는 15 Hz로 갱
   → 발표 자료: 팀 발표에 VLA·문제점·최종 구성 4장, 개인 발표 16장(개요 → 문제·개선 → VLA 비교 → 최종 구성) 따로 만듦 (저장소 밖)
 - 2026-12-12: 최종 ACT·SmolVLA에 안 쓴 데이터(v3, 시험 세트, 예전 변환 6개, 17 GB)를 `~/logan_Study/omx_datasets_archive/`로 옮김 — 시험 세트 채점(`eval_holdout.sh`)은 거기서 다시 가져와야 함
 - 2026-12-12: SmolVLA 55k까지 점수 22–25 · 색 따라감 0%로 그대로 → **56k에서 학습 그만둠** (최고 20k 34.5점, ACT 91.5점)
+- 2026-12-12: `~/omx_color_sort_ws` 고정 경로 없앰 → `paths.py`가 코드 위치에서 작업 폴더를 찾음 (팀 저장소 `block_sort/`에 받아도 그대로 동작)
 
 ## 다음 할 일
 - [x] 상단 깊이(RGB-D) 카메라

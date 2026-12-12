@@ -18,6 +18,7 @@ import mujoco
 import mujoco.viewer
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
+from omx_block_sort.paths import WS  # noqa: E402
 from omx_block_sort import scene as S  # noqa: E402
 from omx_block_sort.env import BlockSortEnv  # noqa: E402
 from omx_block_sort.expert import ScriptedExpert  # noqa: E402
@@ -37,7 +38,7 @@ def main():
     viewer = None if args.no_viewer else mujoco.viewer.launch_passive(env.model, env.data)
     cv2.namedWindow(WIN, cv2.WINDOW_AUTOSIZE)
     seed, quit_ = args.seed, False
-    snap_dir = os.path.expanduser('~/omx_color_sort_ws/outputs/snapshots')
+    snap_dir = os.path.join(WS, 'outputs', 'snapshots')
 
     while not quit_:
         env.reset(seed)

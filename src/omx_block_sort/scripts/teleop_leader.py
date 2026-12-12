@@ -32,6 +32,7 @@ from trajectory_msgs.msg import JointTrajectory
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
+from omx_block_sort.paths import WS  # noqa: E402
 from omx_block_sort import scene as S  # noqa: E402
 from omx_block_sort.env import BlockSortEnv  # noqa: E402
 from omx_block_sort.calib import DEFAULT_PATH as CALIB_PATH, LeaderCalib  # noqa: E402
@@ -88,7 +89,7 @@ def main():
     ap.add_argument('--joint-states', action='store_true',
                     help='JointState 토픽 사용 (예: /leader/joint_states, 그리퍼 부호 반전)')
     ap.add_argument('--seed', type=int, default=1000)
-    ap.add_argument('--out', default=os.path.expanduser('~/omx_color_sort_ws/datasets/block_sort_teleop'))
+    ap.add_argument('--out', default=os.path.join(WS, 'datasets', 'block_sort_teleop'))
     ap.add_argument('--calib', default=CALIB_PATH, help='리더 보정 파일 (없으면 보정 없이 사용)')
     ap.add_argument('--mode', choices=['full', 'block'], default='full',
                     help='녹화 단위: full = 블럭 4개, block = 블럭 1개 (녹화 탭에서도 전환)')
@@ -291,7 +292,7 @@ def main():
                     recorder.discard()
                     new_layout()
             elif k == ord('s'):
-                d = os.path.expanduser('~/omx_color_sort_ws/outputs/snapshots')
+                d = os.path.join(WS, 'outputs', 'snapshots')
                 os.makedirs(d, exist_ok=True)
                 cv2.imwrite(os.path.join(d, f'teleop_seed{seed}_{int(time.time())}.png'), frame)
         else:

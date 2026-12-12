@@ -20,7 +20,7 @@
 # 결과: ~/omx_color_sort_ws/models/lerobot_<act|smolvla>_<날짜>_<데이터셋>/checkpoints/<스텝>/pretrained_model
 # 학습 설정(배치·스텝)은 RTX 4050 Laptop(6 GB) 기준 시작값 — 실측 후 조정 (UNVERIFIED).
 set -euo pipefail
-WS="$HOME/omx_color_sort_ws"
+WS="${OMX_BLOCK_SORT_WS:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)}"   # 작업 폴더: 스크립트 위치에서 찾음
 PY="$WS/.venv_lerobot/bin"
 DATASET="${DATASET:-block_sort_real_v2}"
 STEPS="${STEPS:-40000}"

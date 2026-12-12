@@ -38,6 +38,7 @@ from sensor_msgs.msg import JointState
 from trajectory_msgs.msg import JointTrajectory, JointTrajectoryPoint
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
+from omx_block_sort.paths import WS  # noqa: E402
 from omx_block_sort import scene as S  # noqa: E402
 from omx_block_sort.dataset import Recorder, episode_paths  # noqa: E402
 from omx_block_sort import team_report  # noqa: E402
@@ -354,7 +355,7 @@ def main():
     ap.add_argument('--max-vel', type=float, default=1.0, help='팔로워 속도 제한 rad/s (중계 모드)')
     ap.add_argument('--mode', choices=('full', 'block'), default='block', help='녹화 단위: 블럭 1개(색별, 기본) / 4개')
     ap.add_argument('--rec-size', default='320x240', help='저장 이미지 크기 (시뮬 데이터와 같게 320x240)')
-    ap.add_argument('--out', default=os.path.expanduser('~/omx_color_sort_ws/datasets/block_sort_real'))
+    ap.add_argument('--out', default=os.path.join(WS, 'datasets', 'block_sort_real'))
     ap.add_argument('--random-target', action=argparse.BooleanOptionalAction, default=True,
                     help='블럭 1개 모드 대상 색: 4색을 섞은 묶음에서 하나씩 (성공 저장마다 다음 색, 실패면 같은 색)')
     ap.add_argument('--layout-mode', action='store_true',
@@ -363,7 +364,7 @@ def main():
                     help='녹화 시작 조건: 팔로워가 접힌 자세(REST_Q)에서 이 값(rad) 안일 때만. 0이면 검사 안 함')
     ap.add_argument('--excel', action=argparse.BooleanOptionalAction, default=True,
                     help='저장할 때마다 팀 모니터 양식 Excel 보고서 생성 (report/<데이터셋>/<에피소드>/report.xlsx)')
-    ap.add_argument('--snap-dir', default=os.path.expanduser('~/omx_color_sort_ws/snapshots'))
+    ap.add_argument('--snap-dir', default=os.path.join(WS, 'snapshots'))
     args = ap.parse_args()
     rw, rh = (int(v) for v in args.rec_size.split('x'))
 

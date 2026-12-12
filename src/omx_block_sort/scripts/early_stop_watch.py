@@ -13,8 +13,12 @@ import re
 import signal
 import subprocess
 import time
+import sys
 
-M = os.path.expanduser('~/omx_color_sort_ws/models')
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
+from omx_block_sort.paths import WS  # noqa: E402
+
+M = os.path.join(WS, 'models')
 EVAL = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'eval_holdout.sh')
 TXT = os.path.join(M, 'eval_v5_checkpoints.txt')
 CSV = os.path.join(M, 'eval_checkpoints.csv')

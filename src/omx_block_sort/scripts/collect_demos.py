@@ -19,6 +19,7 @@ import time
 import numpy as np
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
+from omx_block_sort.paths import WS  # noqa: E402
 from omx_block_sort import scene as S  # noqa: E402
 from omx_block_sort.dataset import blocks_attr, next_index, save_episode  # noqa: E402
 from omx_block_sort.env import BlockSortEnv  # noqa: E402
@@ -64,7 +65,7 @@ def save(path, buf, seed, mask, **extra_attrs):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--episodes', type=int, default=10)
-    ap.add_argument('--out', default=os.path.expanduser('~/omx_color_sort_ws/datasets/block_sort_sim'))
+    ap.add_argument('--out', default=os.path.join(WS, 'datasets', 'block_sort_sim'))
     ap.add_argument('--start-seed', type=int, default=0)
     ap.add_argument('--cameras', default='top,wrist')
     ap.add_argument('--depth', default='top', help="깊이 기록 카메라 (빈 문자열=없음)")

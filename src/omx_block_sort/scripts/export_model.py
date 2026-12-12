@@ -16,9 +16,9 @@ import sys
 import tarfile
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
+from omx_block_sort.paths import WS  # noqa: E402
 from omx_block_sort import lerobot_policy as L  # noqa: E402
 
-WS = os.path.expanduser('~/omx_color_sort_ws')
 
 
 def main():

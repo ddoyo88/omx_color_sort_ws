@@ -11,8 +11,9 @@ import numpy as np
 import yaml
 
 from . import scene as S
+from .paths import WS
 
-DEFAULT_PATH = os.path.expanduser('~/omx_color_sort_ws/config/leader_calib.yaml')
+DEFAULT_PATH = os.path.join(WS, 'config', 'leader_calib.yaml')
 REF_POSE = np.array([0.0, 0.0, 0.0, 0.0, 0.0, S.GRIPPER_OPEN])   # 영점 캡처 기준 자세
 
 

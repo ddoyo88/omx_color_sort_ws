@@ -34,6 +34,7 @@ import numpy as np
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from omx_block_sort.paths import WS  # noqa: E402
 from omx_block_sort import command as CMD  # noqa: E402
 from omx_block_sort import highlight as HL  # noqa: E402
 from omx_block_sort import policy_runner as P  # noqa: E402
@@ -44,8 +45,8 @@ from omx_block_sort.ui import Screen, window_closed  # noqa: E402
 WIN = 'Block Sort - Policy Run'
 SW, SH = 1280, 800
 REC_W, REC_H = 320, 240          # 녹화 데이터와 같은 크기로 줄인 뒤 정책 입력 크기로 (학습과 같은 경로)
-MODEL_ROOT = os.path.expanduser('~/omx_color_sort_ws/models')
-ROLLOUT_ROOT = os.path.expanduser('~/omx_color_sort_ws/rollouts')
+MODEL_ROOT = os.path.join(WS, 'models')
+ROLLOUT_ROOT = os.path.join(WS, 'rollouts')
 JOINT_LABELS = ('joint1', 'joint2', 'joint3', 'joint4', 'joint5', 'gripper')
 COLOR_KR = {'red': '빨강', 'yellow': '노랑', 'blue': '파랑', 'green': '초록'}
 COLOR_RGB = {'red': (220, 50, 50), 'yellow': (220, 180, 0), 'blue': (40, 90, 220), 'green': (40, 160, 70)}

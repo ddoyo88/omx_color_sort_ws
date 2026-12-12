@@ -25,6 +25,7 @@ import h5py
 import numpy as np
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
+from omx_block_sort.paths import WS  # noqa: E402
 from omx_block_sort import act_lite as A  # noqa: E402
 from omx_block_sort.dataset import list_episodes  # noqa: E402
 from omx_block_sort.ui import Screen as _Screen, window_closed  # noqa: E402
@@ -32,8 +33,8 @@ from omx_block_sort.ui import Screen as _Screen, window_closed  # noqa: E402
 WIN = 'Block Sort - Imitation Learning'
 SW, SH = 1280, 800
 LEFT_W = 400
-DATA_ROOT = os.path.expanduser('~/omx_color_sort_ws/datasets')
-MODEL_ROOT = os.path.expanduser('~/omx_color_sort_ws/models')
+DATA_ROOT = os.path.join(WS, 'datasets')
+MODEL_ROOT = os.path.join(WS, 'models')
 JOINT_NAMES = ('joint1', 'joint2', 'joint3', 'joint4', 'joint5', 'gripper')
 SEC_PER_STEP_32 = 0.6        # 이 노트북에서 batch 32 한 스텝 (다른 프로그램이 CPU를 쓰면 더 느림)
 

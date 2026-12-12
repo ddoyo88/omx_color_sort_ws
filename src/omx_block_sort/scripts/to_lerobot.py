@@ -45,6 +45,7 @@ import h5py
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from omx_block_sort.paths import WS  # noqa: E402
 from omx_block_sort import highlight as HL  # noqa: E402  (numpy·cv2만 씀)
 from omx_block_sort import layouts as LY  # noqa: E402  (h5py·numpy만 씀)
 from omx_block_sort.layouts import episode_ok  # noqa: E402
@@ -109,7 +110,7 @@ def main():
     bases = [os.path.basename(os.path.normpath(s)) for s in srcs]
     base = bases[0] + ''.join('_' + b.rsplit('_', 1)[-1] for b in bases[1:])   # v4 + v3 → …_v4_v3
     name = base + ('_color' if args.color_cond else '') + ('_hl' if args.highlight else '')
-    out = os.path.expanduser(args.out or f'~/omx_color_sort_ws/datasets/lerobot/{name}')
+    out = os.path.expanduser(args.out) if args.out else os.path.join(WS, 'datasets', 'lerobot', name)
     repo_id = args.repo_id or f'local/{name}'
     pick, drop = _by_folder(args.episodes, srcs), _by_folder(args.exclude, srcs)
     paths = []

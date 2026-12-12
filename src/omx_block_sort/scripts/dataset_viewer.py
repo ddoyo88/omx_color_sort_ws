@@ -17,6 +17,7 @@ import h5py
 import numpy as np
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
+from omx_block_sort.paths import WS  # noqa: E402
 from omx_block_sort.dataset import list_episodes, move_to_trash  # noqa: E402
 from omx_block_sort.ui import H, W, Canvas, depth_to_color, font, window_closed  # noqa: E402,F401
 
@@ -128,7 +129,7 @@ def render(ep, t, idx, n_eps, playing, speed, confirm_del):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('dir', nargs='?', default=os.path.expanduser('~/omx_color_sort_ws/datasets/block_sort_teleop'))
+    ap.add_argument('dir', nargs='?', default=os.path.join(WS, 'datasets', 'block_sort_teleop'))
     ap.add_argument('--episode', type=int, default=-1, help='처음 열 에피소드 번호 (기본: 마지막)')
     args = ap.parse_args()
 

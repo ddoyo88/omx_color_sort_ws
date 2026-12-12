@@ -17,8 +17,8 @@ import mujoco
 import numpy as np
 
 from . import scene as S
+from .paths import WS
 
-WS = os.path.expanduser('~/omx_color_sort_ws')
 COLORS = tuple(S.COLOR_NAMES)
 REST_Q = np.array([0.05, -1.85, 1.56, 1.62, 0.0])   # scripts/real_view.py와 같은 접힌 자세
 GRIP_OPEN_CMD, GRIP_CLOSE_CMD = 0.15, 0.0           # 리더 그리퍼 명령: 벌림 > 0.15, 닫힘 < 0
